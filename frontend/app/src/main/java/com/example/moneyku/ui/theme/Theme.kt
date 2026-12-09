@@ -53,7 +53,11 @@ fun MoneyKuTheme(
             val activity = view.context as? Activity
             activity?.window?.let { window ->
                 window.statusBarColor = colorScheme.background.toArgb()
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+                window.navigationBarColor = colorScheme.background.toArgb()
+                window.decorView.setBackgroundColor(colorScheme.background.toArgb())
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
             }
         }
     }

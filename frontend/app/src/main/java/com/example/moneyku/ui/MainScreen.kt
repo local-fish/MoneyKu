@@ -27,10 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -39,15 +36,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.moneyku.data.model.LedgerEntry
 import com.example.moneyku.ui.screens.CalendarScreen
 import com.example.moneyku.ui.screens.HomeScreen
 import com.example.moneyku.ui.screens.InsightScreen
 import com.example.moneyku.ui.screens.ProfileScreen
 import com.example.moneyku.ui.screens.WalletScreen
+import com.example.moneyku.ui.theme.dm
 
-private val NavActive = Color(0xFF006C49)
-private val NavInactive = Color(0xFF3C4A42)
-private const val ProfileTab = 4
+private val NavActive: Color get() = Color(0xFF006C49).dm()
+private val NavInactive: Color get() = Color(0xFF3C4A42).dm()
+const val ProfileTab = 4
 
 sealed class NavTab(val title: String, val selectedIcon: ImageVector, val icon: ImageVector) {
     object Home : NavTab("Home", Icons.Filled.Home, Icons.Outlined.Home)
@@ -58,14 +57,16 @@ sealed class NavTab(val title: String, val selectedIcon: ImageVector, val icon: 
 
 @Composable
 fun MainScreen(
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit,
     onOpenReceiptScan: () -> Unit = {},
     onOpenAddTransaction: () -> Unit = {},
-    onOpenTransactionDetail: (String) -> Unit = {},
+    onOpenEntry: (LedgerEntry) -> Unit = {},
     onOpenNotifications: () -> Unit = {},
-    onOpenSplitBill: () -> Unit = {},
+    onOpenSplitBills: () -> Unit = {},
+    onCreateSplitBill: () -> Unit = {},
     onLogout: () -> Unit = {}
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf(
         NavTab.Home,
         NavTab.Calendar,
@@ -73,14 +74,14 @@ fun MainScreen(
         NavTab.Wallet
     )
 
-    BackHandler(enabled = selectedTab != 0) { selectedTab = 0 }
+    BackHandler(enabled = selectedTab != 0) { onTabSelected(0) }
 
     Scaffold(
         bottomBar = {
             MoneyKuBottomBar(
                 tabs = tabs,
                 selectedTab = selectedTab,
-                onTabSelected = { selectedTab = it }
+                onTabSelected = onTabSelected
             )
         }
     ) { innerPadding ->
@@ -88,37 +89,41 @@ fun MainScreen(
         when (selectedTab) {
             0 -> HomeScreen(
                 onScanReceiptClick = onOpenReceiptScan,
-                onSplitBillClick = onOpenSplitBill,
+                onCreateSplitBillClick = onCreateSplitBill,
+                onSplitBillsClick = onOpenSplitBills,
                 onAddTransactionClick = onOpenAddTransaction,
-                onTransactionClick = onOpenTransactionDetail,
+                onEntryClick = onOpenEntry,
                 onNotificationsClick = onOpenNotifications,
-                onProfileClick = { selectedTab = ProfileTab },
+                onProfileClick = { onTabSelected(ProfileTab) },
                 modifier = modifier
             )
             1 -> CalendarScreen(
                 onAddTransactionClick = onOpenAddTransaction,
-                onTransactionClick = onOpenTransactionDetail,
+                onEntryClick = onOpenEntry,
                 onNotificationsClick = onOpenNotifications,
-                onProfileClick = { selectedTab = ProfileTab },
+                onProfileClick = { onTabSelected(ProfileTab) },
                 modifier = modifier
             )
             2 -> InsightScreen(
-                onTransactionClick = onOpenTransactionDetail,
-                onSeeAllTransactionsClick = { selectedTab = 1 },
+                onEntryClick = onOpenEntry,
+                onSeeAllTransactionsClick = { onTabSelected(1) },
                 onNotificationsClick = onOpenNotifications,
-                onProfileClick = { selectedTab = ProfileTab },
+                onProfileClick = { onTabSelected(ProfileTab) },
                 modifier = modifier
             )
             3 -> WalletScreen(
                 onAddTransactionClick = onOpenAddTransaction,
-                onSplitBillClick = onOpenSplitBill,
+                onSplitBillsClick = onOpenSplitBills,
+                onCreateSplitBillClick = onCreateSplitBill,
                 onNotificationsClick = onOpenNotifications,
-                onProfileClick = { selectedTab = ProfileTab },
+                onProfileClick = { onTabSelected(ProfileTab) },
                 modifier = modifier
             )
             ProfileTab -> ProfileScreen(
                 onLogoutClick = onLogout,
                 onNotificationsClick = onOpenNotifications,
+                onOpenWallet = { onTabSelected(3) },
+                onOpenSplitBills = onOpenSplitBills,
                 modifier = modifier
             )
         }
@@ -135,7 +140,7 @@ private fun MoneyKuBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(8.dp)
-            .background(Color.White)
+            .background(Color.White.dm())
             .navigationBarsPadding()
             .height(60.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,

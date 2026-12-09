@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.moneyku.ui.theme.dm
 
 @Composable
 fun StatusBadge(
@@ -20,20 +21,20 @@ fun StatusBadge(
 ) {
     val (bgColor, textColor) = when (status.lowercase()) {
         "aman", "lunas", "paid", "settled", "success" -> Pair(
-            Color(0xFFDCFCE7),
-            Color(0xFF15803D)
+            Color(0xFFDCFCE7).dm(),
+            Color(0xFF15803D).dm()
         )
         "pending", "belum lunas", "hampir habis", "warning" -> Pair(
-            Color(0xFFFEF3C7),
-            Color(0xFFB45309)
+            Color(0xFFFEF3C7).dm(),
+            Color(0xFFB45309).dm()
         )
         "over budget", "bahaya", "danger", "overdue" -> Pair(
-            Color(0xFFFEE2E2),
-            Color(0xFFB91C1C)
+            Color(0xFFFEE2E2).dm(),
+            Color(0xFFB91C1C).dm()
         )
         else -> Pair(
-            Color(0xFFF1F5F9),
-            Color(0xFF475569)
+            Color(0xFFF1F5F9).dm(),
+            Color(0xFF475569).dm()
         )
     }
 

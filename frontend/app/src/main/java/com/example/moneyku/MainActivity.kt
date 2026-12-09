@@ -1,53 +1,82 @@
 package com.example.moneyku
 
+import android.content.res.Configuration
 import android.os.Bundle
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.moneyku.data.model.EntryKind
+import com.example.moneyku.data.model.SplitPrefill
 import com.example.moneyku.ui.MainScreen
+import com.example.moneyku.ui.components.appContainer
+import com.example.moneyku.ui.components.showToast
 import com.example.moneyku.ui.screens.LoginScreen
 import com.example.moneyku.ui.screens.NotificationsScreen
 import com.example.moneyku.ui.screens.OnboardingScreen
 import com.example.moneyku.ui.screens.ReceiptVerificationScreen
 import com.example.moneyku.ui.screens.RegisterScreen
-import com.example.moneyku.ui.screens.SplitBillScreen
+import com.example.moneyku.ui.screens.SplitBillCreateScreen
+import com.example.moneyku.ui.screens.SplitBillDetailScreen
+import com.example.moneyku.ui.screens.SplitBillListScreen
 import com.example.moneyku.ui.screens.TrackScreen
 import com.example.moneyku.ui.screens.TransactionDetailScreen
 import com.example.moneyku.ui.theme.MoneyKuTheme
+import com.example.moneyku.ui.theme.ThemeController
+import java.util.UUID
 
 sealed class AppDestination {
+    object Splash : AppDestination()
     object Onboarding : AppDestination()
     object Login : AppDestination()
     object Register : AppDestination()
     object Main : AppDestination()
-    object ReceiptScan : AppDestination()
-    object AddTransaction : AppDestination()
+    data class ReceiptScan(val key: String = UUID.randomUUID().toString()) : AppDestination()
+    data class AddTransaction(val editId: String? = null, val key: String = UUID.randomUUID().toString()) : AppDestination()
     data class TransactionDetail(val id: String) : AppDestination()
-    object SplitBill : AppDestination()
+    object SplitBillList : AppDestination()
+    data class SplitBillCreate(val prefill: SplitPrefill? = null, val key: String = UUID.randomUUID().toString()) : AppDestination()
+    data class SplitBillDetail(val id: String) : AppDestination()
     object Notifications : AppDestination()
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ThemeController.load(this)
+        ThemeController.systemDark =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         setContent {
-            MoneyKuTheme(darkTheme = false) {
-                Surface(
+            MoneyKuTheme(darkTheme = ThemeController.isDark) {
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .systemBarsPadding(),
-                    color = MaterialTheme.colorScheme.background
+                        .background(MaterialTheme.colorScheme.background)
                 ) {
-                    MoneyKuAppNavigationShell()
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .systemBarsPadding(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        MoneyKuAppNavigationShell()
+                    }
                 }
             }
         }
@@ -56,70 +85,166 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MoneyKuAppNavigationShell() {
-    var currentDestination by remember { mutableStateOf<AppDestination>(AppDestination.Onboarding) }
+    val context = LocalContext.current
+    val activity = context as? ComponentActivity
+    val container = appContainer()
+    val backStack = remember { mutableStateListOf<AppDestination>(AppDestination.Splash) }
+    var selectedTab by remember { mutableIntStateOf(0) }
 
-    when (val dest = currentDestination) {
+    fun navigate(destination: AppDestination) {
+        backStack.add(destination)
+    }
+
+    fun back() {
+        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
+
+    fun replace(destination: AppDestination) {
+        if (backStack.isNotEmpty()) backStack.removeAt(backStack.lastIndex)
+        backStack.add(destination)
+    }
+
+    fun resetTo(destination: AppDestination) {
+        backStack.clear()
+        backStack.add(destination)
+    }
+
+    fun openSession() {
+        selectedTab = 0
+        resetTo(AppDestination.Main)
+    }
+
+    fun closeSession() {
+        selectedTab = 0
+        resetTo(AppDestination.Login)
+        activity?.viewModelStore?.clear()
+    }
+
+    LaunchedEffect(Unit) {
+        val hasSession = container.sessionManager.restore()
+        resetTo(if (hasSession) AppDestination.Main else AppDestination.Onboarding)
+    }
+
+    LaunchedEffect(Unit) {
+        container.sessionManager.expired.collect {
+            container.sessionManager.end()
+            showToast(context, "Your session has ended. Please log in again.")
+            closeSession()
+        }
+    }
+
+    BackHandler(enabled = backStack.size > 1) { back() }
+
+    when (val destination = backStack.last()) {
+        is AppDestination.Splash -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        }
         is AppDestination.Onboarding -> {
             OnboardingScreen(
-                onNextClick = { currentDestination = AppDestination.Login },
-                onLoginClick = { currentDestination = AppDestination.Login },
-                onSkipClick = { currentDestination = AppDestination.Login }
+                onNextClick = { resetTo(AppDestination.Login) },
+                onLoginClick = { resetTo(AppDestination.Login) },
+                onSkipClick = { resetTo(AppDestination.Login) }
             )
         }
         is AppDestination.Login -> {
             LoginScreen(
-                onLoginSuccess = { currentDestination = AppDestination.Main },
-                onSignUpClick = { currentDestination = AppDestination.Register }
+                onLoginSuccess = { openSession() },
+                onSignUpClick = { navigate(AppDestination.Register) }
             )
         }
         is AppDestination.Register -> {
             RegisterScreen(
-                onRegisterSuccess = { currentDestination = AppDestination.Main },
-                onLoginClick = { currentDestination = AppDestination.Login },
-                onBackClick = { currentDestination = AppDestination.Login }
+                onRegisterSuccess = { openSession() },
+                onLoginClick = { back() },
+                onBackClick = { back() }
             )
         }
         is AppDestination.Main -> {
             MainScreen(
-                onOpenReceiptScan = { currentDestination = AppDestination.ReceiptScan },
-                onOpenAddTransaction = { currentDestination = AppDestination.AddTransaction },
-                onOpenTransactionDetail = { id -> currentDestination = AppDestination.TransactionDetail(id) },
-                onOpenNotifications = { currentDestination = AppDestination.Notifications },
-                onOpenSplitBill = { currentDestination = AppDestination.SplitBill },
-                onLogout = { currentDestination = AppDestination.Login }
+                selectedTab = selectedTab,
+                onTabSelected = { selectedTab = it },
+                onOpenReceiptScan = { navigate(AppDestination.ReceiptScan()) },
+                onOpenAddTransaction = { navigate(AppDestination.AddTransaction()) },
+                onOpenEntry = { entry ->
+                    if (entry.kind == EntryKind.SPLIT_BILL) {
+                        navigate(AppDestination.SplitBillDetail(entry.id))
+                    } else {
+                        navigate(AppDestination.TransactionDetail(entry.id))
+                    }
+                },
+                onOpenNotifications = { navigate(AppDestination.Notifications) },
+                onOpenSplitBills = { navigate(AppDestination.SplitBillList) },
+                onCreateSplitBill = { navigate(AppDestination.SplitBillCreate()) },
+                onLogout = { closeSession() }
             )
         }
         is AppDestination.ReceiptScan -> {
             ReceiptVerificationScreen(
-                onCloseClick = { currentDestination = AppDestination.Main },
-                onSaveAndSplit = { currentDestination = AppDestination.SplitBill },
-                onRetakePhoto = {},
-                onManualEdit = {}
+                instanceKey = destination.key,
+                onCloseClick = { back() },
+                onSaved = {
+                    showToast(context, "Expense saved")
+                    back()
+                },
+                onSplitClick = { prefill -> replace(AppDestination.SplitBillCreate(prefill)) }
             )
         }
         is AppDestination.AddTransaction -> {
             TrackScreen(
-                onSaveSuccess = { currentDestination = AppDestination.Main }
+                instanceKey = destination.key,
+                editTransactionId = destination.editId,
+                onSaveSuccess = {
+                    showToast(context, if (destination.editId == null) "Transaction saved" else "Changes saved")
+                    back()
+                },
+                onContinueToSplit = { prefill -> replace(AppDestination.SplitBillCreate(prefill)) },
+                onBackClick = { back() }
             )
         }
         is AppDestination.TransactionDetail -> {
             TransactionDetailScreen(
-                transactionId = dest.id,
-                onBackClick = { currentDestination = AppDestination.Main },
-                onEditClick = { currentDestination = AppDestination.AddTransaction },
-                onDeleteClick = { currentDestination = AppDestination.Main },
-                onViewSplitBillClick = { currentDestination = AppDestination.SplitBill }
+                transactionId = destination.id,
+                onBackClick = { back() },
+                onEditClick = { navigate(AppDestination.AddTransaction(editId = destination.id)) },
+                onDeleted = {
+                    showToast(context, "Transaction deleted")
+                    back()
+                }
             )
         }
-        is AppDestination.SplitBill -> {
-            SplitBillScreen(
-                onBackClick = { currentDestination = AppDestination.Main },
-                onShareClick = {}
+        is AppDestination.SplitBillList -> {
+            SplitBillListScreen(
+                onBackClick = { back() },
+                onBillClick = { id -> navigate(AppDestination.SplitBillDetail(id)) },
+                onCreateClick = { navigate(AppDestination.SplitBillCreate()) }
+            )
+        }
+        is AppDestination.SplitBillCreate -> {
+            SplitBillCreateScreen(
+                instanceKey = destination.key,
+                prefill = destination.prefill,
+                onBackClick = { back() },
+                onCreated = { id ->
+                    showToast(context, "Split bill created")
+                    replace(AppDestination.SplitBillDetail(id))
+                }
+            )
+        }
+        is AppDestination.SplitBillDetail -> {
+            SplitBillDetailScreen(
+                billId = destination.id,
+                onBackClick = { back() },
+                onDeleted = {
+                    showToast(context, "Split bill deleted")
+                    back()
+                }
             )
         }
         is AppDestination.Notifications -> {
             NotificationsScreen(
-                onBackClick = { currentDestination = AppDestination.Main }
+                onBackClick = { back() }
             )
         }
     }

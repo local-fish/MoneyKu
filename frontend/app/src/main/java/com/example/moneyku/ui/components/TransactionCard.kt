@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.moneyku.data.model.DummyTransactionItem
+import com.example.moneyku.ui.theme.dm
 
 @Composable
 fun TransactionCard(
@@ -71,16 +72,16 @@ fun TransactionCard(
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         if (item.isExpense)
-                            Color(0xFFF1F5F9)
+                            Color(0xFFF1F5F9).dm()
                         else
-                            Color(0xFFDCFCE7)
+                            Color(0xFFDCFCE7).dm()
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = iconVector,
                     contentDescription = null,
-                    tint = if (item.isExpense) MaterialTheme.colorScheme.onSurface else Color(0xFF10B981),
+                    tint = if (item.isExpense) MaterialTheme.colorScheme.onSurface else Color(0xFF10B981).dm(),
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -114,7 +115,7 @@ fun TransactionCard(
             val amountColor = if (item.isExpense)
                 MaterialTheme.colorScheme.onSurface
             else
-                Color(0xFF10B981)
+                Color(0xFF10B981).dm()
 
             Text(
                 text = "$amountPrefix${FormatUtils.formatRupiah(item.amount)}",
