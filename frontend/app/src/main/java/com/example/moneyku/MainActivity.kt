@@ -1,10 +1,14 @@
 package com.example.moneyku
 
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import com.example.moneyku.data.model.EntryKind
 import com.example.moneyku.data.model.SplitPrefill
 import com.example.moneyku.ui.MainScreen
@@ -56,12 +61,27 @@ sealed class AppDestination {
     object Notifications : AppDestination()
 }
 
+private const val LocalNetworkPermission = "android.permission.ACCESS_LOCAL_NETWORK"
+private val PrivateHost = Regex("""^(localhost|127\..*|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|.*\.local)$""")
+
 class MainActivity : ComponentActivity() {
+    private val localNetworkLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) showToast(this, "Allow local network access to connect to the MoneyKu server")
+    }
+
+    private fun needsLocalNetworkPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 37) return false
+        if (ContextCompat.checkSelfPermission(this, LocalNetworkPermission) == PackageManager.PERMISSION_GRANTED) return false
+        val host = Uri.parse(BuildConfig.API_BASE_URL).host ?: return false
+        return PrivateHost.matches(host)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ThemeController.load(this)
         ThemeController.systemDark =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        if (needsLocalNetworkPermission()) localNetworkLauncher.launch(LocalNetworkPermission)
         setContent {
             MoneyKuTheme(darkTheme = ThemeController.isDark) {
                 Box(
