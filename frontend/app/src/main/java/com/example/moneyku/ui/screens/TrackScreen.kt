@@ -1,6 +1,5 @@
 package com.example.moneyku.ui.screens
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,26 +26,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.MedicalServices
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -61,6 +51,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,44 +71,46 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.moneyku.data.model.DefaultExpenseCategories
+import com.example.moneyku.data.model.DefaultIncomeCategories
+import com.example.moneyku.data.model.PaymentMethods
+import com.example.moneyku.data.model.SplitPrefill
+import com.example.moneyku.data.model.TransactionDraft
+import com.example.moneyku.data.model.TransactionKind
+import com.example.moneyku.ui.components.appViewModel
+import com.example.moneyku.ui.components.categoryVisual
+import com.example.moneyku.ui.components.formatRupiahAmount
+import com.example.moneyku.ui.components.showToast
+import com.example.moneyku.ui.theme.dm
+import com.example.moneyku.ui.viewmodel.TrackViewModel
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val TrkBackground = Color(0xFFFAF8FF)
-private val TrkTextPrimary = Color(0xFF131B2E)
-private val TrkTextMuted = Color(0xFF6C7A71)
-private val TrkTextSecondary = Color(0xFF3C4A42)
-private val TrkGreen = Color(0xFF10B981)
-private val TrkGreenDark = Color(0xFF006C49)
-private val TrkGreenSoft = Color(0xFFECFDF5)
-private val TrkRed = Color(0xFFBA1A1A)
-private val TrkRose = Color(0xFFE11D48)
-private val TrkTint = Color(0xFFF2F3FF)
-private val TrkToggleTrack = Color(0xFFEAEDFF)
-private val TrkBorder = Color(0xFFE2E8F0)
-private val TrkKey = Color(0xFFF2F3FF)
+private val TrkBackground: Color get() = Color(0xFFFAF8FF).dm()
+private val TrkTextPrimary: Color get() = Color(0xFF131B2E).dm()
+private val TrkTextMuted: Color get() = Color(0xFF6C7A71).dm()
+private val TrkTextSecondary: Color get() = Color(0xFF3C4A42).dm()
+private val TrkGreen: Color get() = Color(0xFF10B981).dm()
+private val TrkGreenDark: Color get() = Color(0xFF006C49).dm()
+private val TrkGreenSoft: Color get() = Color(0xFFECFDF5).dm()
+private val TrkRed: Color get() = Color(0xFFBA1A1A).dm()
+private val TrkRose: Color get() = Color(0xFFE11D48).dm()
+private val TrkTint: Color get() = Color(0xFFF2F3FF).dm()
+private val TrkToggleTrack: Color get() = Color(0xFFEAEDFF).dm()
+private val TrkBorder: Color get() = Color(0xFFE2E8F0).dm()
+private val TrkKey: Color get() = Color(0xFFF2F3FF).dm()
 
 private data class TrkCategory(val name: String, val icon: ImageVector)
 
-private val TrkCategories = listOf(
-    TrkCategory("Food & Drinks", Icons.Outlined.Restaurant),
-    TrkCategory("Transport", Icons.Outlined.DirectionsCar),
-    TrkCategory("Shopping", Icons.Outlined.ShoppingBag),
-    TrkCategory("Bills", Icons.AutoMirrored.Outlined.ReceiptLong),
-    TrkCategory("Entertainment", Icons.Outlined.Movie),
-    TrkCategory("Health", Icons.Outlined.MedicalServices),
-    TrkCategory("Education", Icons.Outlined.School),
-    TrkCategory("Others", Icons.Outlined.MoreHoriz)
-)
-
-private val TrkWallets = listOf("Cash", "BCA", "GoPay", "OVO")
-private val TrkPaymentMethods = listOf("Cash", "Debit BCA", "Debit Mandiri", "GoPay", "OVO", "QRIS")
+private val TrkExpenseCategories = DefaultExpenseCategories.map { TrkCategory(it, categoryVisual(it).icon) }
+private val TrkIncomeCategories = DefaultIncomeCategories.map { TrkCategory(it, categoryVisual(it).icon) }
 private const val TrkMaxDigits = 12
-private const val TrkSampleAttachment = "struk_lunch.jpg"
 private val TrkDateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
 private val TrkDayDateFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)
 
@@ -129,36 +123,99 @@ private fun trkDateLabel(date: LocalDate): String =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackScreen(
+    instanceKey: String,
+    editTransactionId: String? = null,
     onSaveSuccess: () -> Unit,
+    onContinueToSplit: (SplitPrefill) -> Unit = {},
     onBackClick: () -> Unit = onSaveSuccess,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val viewModel = appViewModel(key = "track_$instanceKey") { TrackViewModel(it.financeRepository, editTransactionId) }
+    val uiState by viewModel.state.collectAsState()
+    val isEditing = editTransactionId != null
     var isExpense by remember { mutableStateOf(true) }
-    var amount by remember { mutableStateOf("50000") }
-    var wallet by remember { mutableStateOf(TrkWallets.first()) }
-    var isWalletMenuOpen by remember { mutableStateOf(false) }
-    var category by remember { mutableStateOf(TrkCategories.first().name) }
+    var amount by remember { mutableStateOf("0") }
+    var category by remember { mutableStateOf(TrkExpenseCategories.first().name) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var isDatePickerOpen by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf("Team lunch") }
-    var paymentMethod by remember { mutableStateOf(TrkPaymentMethods.first()) }
+    var note by remember { mutableStateOf("") }
+    var paymentMethod by remember { mutableStateOf(PaymentMethods.first()) }
     var isPaymentMenuOpen by remember { mutableStateOf(false) }
-    var attachment by remember { mutableStateOf<String?>(TrkSampleAttachment) }
-    var isSplitBill by remember { mutableStateOf(true) }
+    var isSplitBill by remember { mutableStateOf(false) }
+    var isPrefilled by remember { mutableStateOf(false) }
+    var originalTime by remember { mutableStateOf<LocalTime?>(null) }
+
+    val categories = if (isExpense) TrkExpenseCategories else TrkIncomeCategories
+    val displayedCategories = if (categories.any { it.name == category }) {
+        categories
+    } else {
+        categories + TrkCategory(category, categoryVisual(category).icon)
+    }
+    val selectedBudget = uiState.categories.firstOrNull { it.name.equals(category, ignoreCase = true) }
 
     BackHandler(onBack = onBackClick)
+
+    LaunchedEffect(uiState.editing) {
+        val editing = uiState.editing
+        if (editing != null && !isPrefilled) {
+            isPrefilled = true
+            isExpense = !editing.isIncome
+            amount = editing.amount.toString()
+            category = editing.categoryName
+            date = editing.dateTime.toLocalDate()
+            originalTime = editing.dateTime.toLocalTime()
+            note = if (editing.title == editing.categoryName) "" else editing.title
+            paymentMethod = editing.note.ifBlank { PaymentMethods.first() }
+        }
+    }
+
+    LaunchedEffect(uiState.error) {
+        uiState.error?.let { message ->
+            showToast(context, message)
+            viewModel.clearError()
+        }
+    }
 
     fun reset() {
         isExpense = true
         amount = "0"
-        wallet = TrkWallets.first()
-        category = TrkCategories.first().name
+        category = TrkExpenseCategories.first().name
         date = LocalDate.now()
         note = ""
-        paymentMethod = TrkPaymentMethods.first()
-        attachment = null
+        paymentMethod = PaymentMethods.first()
         isSplitBill = false
+    }
+
+    fun selectedDateTime(): LocalDateTime {
+        val time = originalTime ?: LocalTime.now()
+        return if (date == LocalDate.now() && originalTime == null) LocalDateTime.now() else date.atTime(time)
+    }
+
+    fun submit() {
+        val value = amount.toLongOrNull() ?: 0L
+        if (isSplitBill && isExpense && !isEditing) {
+            onContinueToSplit(
+                SplitPrefill(
+                    title = note.trim().ifBlank { category },
+                    categoryName = category,
+                    subtotal = value,
+                    dateTime = selectedDateTime()
+                )
+            )
+            return
+        }
+        viewModel.save(
+            TransactionDraft(
+                kind = if (isExpense) TransactionKind.EXPENSE else TransactionKind.INCOME,
+                amount = value,
+                categoryName = category,
+                title = note.trim().ifBlank { category },
+                paymentMethod = paymentMethod,
+                dateTime = selectedDateTime()
+            ),
+            onSaved = onSaveSuccess
+        )
     }
 
     fun appendDigits(digits: String) {
@@ -171,14 +228,18 @@ fun TrackScreen(
         amount = amount.dropLast(1).ifEmpty { "0" }
     }
 
-    val canSave = (amount.toLongOrNull() ?: 0L) > 0L
+    val canSave = (amount.toLongOrNull() ?: 0L) > 0L && !uiState.isSaving && !uiState.isLoading
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(TrkBackground)
     ) {
-        TrkTopBar(onBackClick = onBackClick, onResetClick = { reset() })
+        TrkTopBar(
+            title = if (isEditing) "Edit Transaction" else "Add Transaction",
+            onBackClick = onBackClick,
+            onResetClick = { reset() }
+        )
 
         Column(
             modifier = Modifier
@@ -188,7 +249,16 @@ fun TrackScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            TrkTypeToggle(isExpense = isExpense, onChange = { isExpense = it })
+            TrkTypeToggle(
+                isExpense = isExpense,
+                onChange = { expense ->
+                    if (expense != isExpense) {
+                        isExpense = expense
+                        category = (if (expense) TrkExpenseCategories else TrkIncomeCategories).first().name
+                        if (!expense) isSplitBill = false
+                    }
+                }
+            )
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -245,51 +315,31 @@ fun TrackScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9999.dp))
-                            .background(Color.White)
-                            .border(1.dp, TrkBorder, RoundedCornerShape(9999.dp))
-                            .clickable { isWalletMenuOpen = true }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AccountBalanceWallet,
-                            contentDescription = null,
-                            tint = TrkGreenDark,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = wallet,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TrkTextPrimary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = TrkTextMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = isWalletMenuOpen,
-                        onDismissRequest = { isWalletMenuOpen = false }
-                    ) {
-                        TrkWallets.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option) },
-                                onClick = {
-                                    wallet = option
-                                    isWalletMenuOpen = false
-                                }
-                            )
-                        }
-                    }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9999.dp))
+                        .background(Color.White.dm())
+                        .border(1.dp, TrkBorder, RoundedCornerShape(9999.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = TrkGreenDark,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            uiState.isLoading -> "Loading..."
+                            selectedBudget == null -> "$category budget: new"
+                            else -> "$category budget: " + formatRupiahAmount(selectedBudget.balance)
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if ((selectedBudget?.balance ?: 0L) < 0L) TrkRed else TrkTextPrimary
+                    )
                 }
             }
 
@@ -307,7 +357,7 @@ fun TrackScreen(
                         color = TrkTextSecondary
                     )
                     Text(
-                        text = "${TrkCategories.size} Categories",
+                        text = "${displayedCategories.size} Categories",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TrkGreenDark
@@ -317,7 +367,7 @@ fun TrackScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
-                    items(TrkCategories, key = { it.name }) { item ->
+                    items(displayedCategories, key = { it.name }) { item ->
                         TrkCategoryTile(
                             category = item,
                             isSelected = item.name == category,
@@ -332,7 +382,7 @@ fun TrackScreen(
                     .fillMaxWidth()
                     .shadow(1.dp, RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
+                    .background(Color.White.dm())
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -429,7 +479,7 @@ fun TrackScreen(
                             expanded = isPaymentMenuOpen,
                             onDismissRequest = { isPaymentMenuOpen = false }
                         ) {
-                            TrkPaymentMethods.forEach { option ->
+                            PaymentMethods.forEach { option ->
                                 DropdownMenuItem(
                                     text = { Text(option) },
                                     onClick = {
@@ -448,11 +498,7 @@ fun TrackScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            if (attachment == null) {
-                                Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
-                            }
-                        },
+                        .clickable { showToast(context, "Coming soon") },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TrkIconBox(icon = Icons.Outlined.PhotoCamera)
@@ -465,46 +511,13 @@ fun TrackScreen(
                             color = TrkTextPrimary
                         )
                         Text(
-                            text = if (attachment != null) "1 file attached ($attachment)" else "Tap to attach a receipt",
+                            text = "Tap to attach a receipt",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (attachment != null) TrkGreenDark else TrkTextMuted,
+                            color = TrkTextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                    if (attachment != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(TrkTint),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
-                                contentDescription = null,
-                                tint = TrkTextMuted,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(2.dp)
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(TrkTextSecondary)
-                                    .clickable { attachment = null },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Remove attachment",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -524,13 +537,19 @@ fun TrackScreen(
                             color = TrkTextPrimary
                         )
                         Text(
-                            text = if (isSplitBill) "Split Bill enabled automatically" else "Turn on to share this bill",
+                            text = when {
+                                isEditing -> "Not available when editing"
+                                !isExpense -> "Only for expenses"
+                                isSplitBill -> "You'll add friends on the next step"
+                                else -> "Turn on to share this bill"
+                            },
                             fontSize = 10.sp,
                             color = TrkTextMuted
                         )
                     }
                     Switch(
                         checked = isSplitBill,
+                        enabled = isExpense && !isEditing,
                         onCheckedChange = { isSplitBill = it },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -563,7 +582,7 @@ fun TrackScreen(
                     .shadow(if (canSave) 8.dp else 0.dp, RoundedCornerShape(9999.dp))
                     .clip(RoundedCornerShape(9999.dp))
                     .background(if (canSave) TrkGreen else TrkBorder)
-                    .clickable(enabled = canSave) { onSaveSuccess() },
+                    .clickable(enabled = canSave) { submit() },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -575,7 +594,12 @@ fun TrackScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Save Transaction",
+                    text = when {
+                        uiState.isSaving -> "Saving..."
+                        isSplitBill && isExpense && !isEditing -> "Continue to Split Bill"
+                        isEditing -> "Save Changes"
+                        else -> "Save Transaction"
+                    },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (canSave) Color.White else TrkTextMuted
@@ -622,6 +646,7 @@ fun TrackScreen(
 
 @Composable
 private fun TrkTopBar(
+    title: String,
     onBackClick: () -> Unit,
     onResetClick: () -> Unit
 ) {
@@ -642,7 +667,7 @@ private fun TrkTopBar(
             )
         }
         Text(
-            text = "Add Transaction",
+            text = title,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = TrkTextPrimary,
@@ -708,7 +733,7 @@ private fun TrkToggleOption(
             .height(36.dp)
             .then(if (isSelected) Modifier.shadow(1.dp, RoundedCornerShape(9999.dp)) else Modifier)
             .clip(RoundedCornerShape(9999.dp))
-            .background(if (isSelected) Color.White else Color.Transparent)
+            .background(if (isSelected) Color.White.dm() else Color.Transparent)
             .clickable { onClick() },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -747,7 +772,7 @@ private fun TrkCategoryTile(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(if (isSelected) TrkGreenSoft else Color.White)
+                .background(if (isSelected) TrkGreenSoft else Color.White.dm())
                 .border(
                     width = if (isSelected) 2.dp else 1.dp,
                     color = if (isSelected) TrkGreenDark else TrkBorder,
@@ -842,7 +867,7 @@ private fun TrkNumpad(
             .fillMaxWidth()
             .shadow(1.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

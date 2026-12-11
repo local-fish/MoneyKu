@@ -35,11 +35,15 @@ import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,21 +70,34 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneyku.R
+import com.example.moneyku.data.model.Category
+import com.example.moneyku.data.model.DefaultExpenseCategories
+import com.example.moneyku.ui.components.AmountInputDialog
+import com.example.moneyku.ui.components.BudgetCreateDialog
+import com.example.moneyku.ui.components.ConfirmDialog
+import com.example.moneyku.ui.components.ErrorCard
+import com.example.moneyku.ui.components.LoadingRow
+import com.example.moneyku.ui.components.appViewModel
+import com.example.moneyku.ui.components.categoryVisual
+import com.example.moneyku.ui.components.showToast
+import com.example.moneyku.ui.theme.dm
+import com.example.moneyku.ui.theme.heroGradient
+import com.example.moneyku.ui.viewmodel.WalletViewModel
 import java.text.NumberFormat
 import java.util.Locale
 
-private val WalBackground = Color(0xFFFAF8FF)
-private val WalTextPrimary = Color(0xFF131B2E)
-private val WalTextMuted = Color(0xFF6C7A71)
-private val WalTextSecondary = Color(0xFF3C4A42)
-private val WalGreen = Color(0xFF10B981)
-private val WalGreenDark = Color(0xFF006C49)
-private val WalTeal = Color(0xFF006A61)
-private val WalRed = Color(0xFFBA1A1A)
-private val WalDashed = Color(0xFFBBCABF)
-private val WalIndigo = Color(0xFF494BD6)
-private val WalPillBackground = Color(0xFFEAEDFF)
-private val WalCardBorder = Color(0x0D000000)
+private val WalBackground: Color get() = Color(0xFFFAF8FF).dm()
+private val WalTextPrimary: Color get() = Color(0xFF131B2E).dm()
+private val WalTextMuted: Color get() = Color(0xFF6C7A71).dm()
+private val WalTextSecondary: Color get() = Color(0xFF3C4A42).dm()
+private val WalGreen: Color get() = Color(0xFF10B981).dm()
+private val WalGreenDark: Color get() = Color(0xFF006C49).dm()
+private val WalTeal: Color get() = Color(0xFF006A61).dm()
+private val WalRed: Color get() = Color(0xFFBA1A1A).dm()
+private val WalDashed: Color get() = Color(0xFFBBCABF).dm()
+private val WalIndigo: Color get() = Color(0xFF494BD6).dm()
+private val WalPillBackground: Color get() = Color(0xFFEAEDFF).dm()
+private val WalCardBorder: Color get() = Color(0x0D000000).dm()
 
 private data class WalWallet(
     val name: String,
@@ -99,29 +116,44 @@ private data class WalDebt(
     val isOwed: Boolean
 )
 
-private const val WalMonthName = "October"
-private const val WalTotalBalance = 14850000L
-private const val WalPendingFromFriends = 120000L
-
-private val WalWallets = listOf(
-    WalWallet("Cash", "Cash", 785000L, Icons.Outlined.Payments, Color(0xFF059669), Color(0xFFECFDF5), Color(0xFFA7F3D0), true),
-    WalWallet("OVO", "E-Wallet", 0L, Icons.Outlined.AccountBalance, Color(0xFF9333EA), Color(0xFFFAF5FF), Color(0xFFE9D5FF), false)
-)
-
-private val WalDebts = listOf(
-    WalDebt("Calvin", 100000L, true)
-)
+private sealed class WalDialog {
+    object Deposit : WalDialog()
+    object CreateBudget : WalDialog()
+    data class BudgetActions(val category: Category) : WalDialog()
+    data class TopUp(val category: Category) : WalDialog()
+    data class MoveBack(val category: Category) : WalDialog()
+    data class Delete(val category: Category) : WalDialog()
+}
 
 @Composable
 fun WalletScreen(
     onAddTransactionClick: () -> Unit = {},
-    onSplitBillClick: () -> Unit = {},
+    onSplitBillsClick: () -> Unit = {},
+    onCreateSplitBillClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val comingSoon = rememberWalComingSoon()
     var isBalanceHidden by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<WalDialog?>(null) }
+    val viewModel = appViewModel(key = "wallet") { WalletViewModel(it.financeRepository, it.notificationRepository) }
+    val uiState by viewModel.state.collectAsState()
+
+    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(uiState.message) {
+        uiState.message?.let { message ->
+            showToast(context, message)
+            viewModel.consumeMessage()
+        }
+    }
+
+    val wallets = listOf(
+        WalWallet("Main Balance", "Unallocated", uiState.account.unallocated, Icons.Outlined.Payments, Color(0xFF059669).dm(), Color(0xFFECFDF5).dm(), Color(0xFFA7F3D0).dm(), true),
+        WalWallet("In Budgets", "Allocated", uiState.account.totalBudget, Icons.Outlined.AccountBalance, Color(0xFF9333EA).dm(), Color(0xFFFAF5FF).dm(), Color(0xFFE9D5FF).dm(), false)
+    )
+    val debts = uiState.friendDebts.map { WalDebt(it.name, it.amount, false) }
 
     Box(
         modifier = modifier
@@ -132,7 +164,8 @@ fun WalletScreen(
             WalTopBar(
                 onProfileClick = onProfileClick,
                 onMoreClick = comingSoon,
-                onNotificationsClick = onNotificationsClick
+                onNotificationsClick = onNotificationsClick,
+                hasUnread = uiState.unreadNotifications > 0
             )
 
             LazyColumn(
@@ -142,12 +175,22 @@ fun WalletScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
+                uiState.error?.let { message ->
+                    item { ErrorCard(message = message, onRetry = { viewModel.refresh() }) }
+                }
+
                 item {
                     WalHeroCard(
+                        totalBalance = uiState.account.totalBalance,
+                        pendingFromFriends = uiState.pendingFromFriends,
                         isHidden = isBalanceHidden,
                         onToggleHidden = { isBalanceHidden = !isBalanceHidden },
-                        onPendingClick = onSplitBillClick
+                        onPendingClick = onSplitBillsClick
                     )
+                }
+
+                if (uiState.isLoading && !uiState.hasLoaded) {
+                    item { LoadingRow() }
                 }
 
                 item {
@@ -155,26 +198,26 @@ fun WalletScreen(
                         WalSectionHeader(
                             title = "Wallet",
                             barColor = WalGreen,
-                            manageLabel = "Manage (${WalWallets.size})",
+                            manageLabel = "Add Wallet",
                             onManageClick = comingSoon
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            WalWallets.forEach { wallet ->
+                            wallets.forEachIndexed { index, wallet ->
                                 WalWalletCard(
                                     wallet = wallet,
                                     isHidden = isBalanceHidden,
-                                    onClick = comingSoon,
+                                    onClick = { if (index == 0) dialog = WalDialog.Deposit },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                         WalDashedButton(
-                            label = "+ Add Wallet",
+                            label = "+ Add Money",
                             icon = Icons.Outlined.AddCircleOutline,
-                            onClick = comingSoon
+                            onClick = { dialog = WalDialog.Deposit }
                         )
                     }
                 }
@@ -184,18 +227,33 @@ fun WalletScreen(
                         WalSectionHeader(
                             title = "Budget",
                             barColor = WalTeal,
-                            manageLabel = "Manage",
-                            onManageClick = comingSoon
+                            manageLabel = "Add (${uiState.categories.size})",
+                            onManageClick = { dialog = WalDialog.CreateBudget }
                         )
-                        WalEmptyCard(
-                            icon = Icons.Outlined.DonutLarge,
-                            iconTint = WalTeal,
-                            iconBackground = Color(0x6686F2E4),
-                            title = "No budget limits yet",
-                            subtitle = "Set a monthly spending limit to save money.",
-                            buttonLabel = "+ Add Budget",
-                            onClick = comingSoon
-                        )
+                        if (uiState.categories.isEmpty()) {
+                            WalEmptyCard(
+                                icon = Icons.Outlined.DonutLarge,
+                                iconTint = WalTeal,
+                                iconBackground = Color(0x6686F2E4).dm(),
+                                title = "No budgets yet",
+                                subtitle = "Create a budget and move money from your main balance into it.",
+                                buttonLabel = "+ Add Budget",
+                                onClick = { dialog = WalDialog.CreateBudget }
+                            )
+                        } else {
+                            uiState.categories.forEach { category ->
+                                WalBudgetCard(
+                                    category = category,
+                                    isHidden = isBalanceHidden,
+                                    onClick = { dialog = WalDialog.BudgetActions(category) }
+                                )
+                            }
+                            WalDashedButton(
+                                label = "+ Add Budget",
+                                icon = Icons.Outlined.AddCircleOutline,
+                                onClick = { dialog = WalDialog.CreateBudget }
+                            )
+                        }
                     }
                 }
 
@@ -212,7 +270,7 @@ fun WalletScreen(
                         WalEmptyCard(
                             icon = Icons.Outlined.Savings,
                             iconTint = WalIndigo,
-                            iconBackground = Color(0xFFE1E0FF),
+                            iconBackground = Color(0xFFE1E0FF).dm(),
                             title = "Achieve your financial dreams",
                             subtitle = "Create savings goals for holidays, gadgets, or emergencies.",
                             buttonLabel = "+ Add Goal",
@@ -226,20 +284,28 @@ fun WalletScreen(
                         WalSectionHeader(
                             title = "Debt",
                             barColor = WalRed,
-                            manageLabel = "Manage (${WalDebts.size})",
-                            onManageClick = comingSoon
+                            manageLabel = "Manage (${debts.size})",
+                            onManageClick = onSplitBillsClick
                         )
-                        WalDebts.forEach { debt ->
+                        if (debts.isEmpty()) {
+                            Text(
+                                text = "Nobody owes you money right now.",
+                                fontSize = 12.sp,
+                                color = WalTextMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                            )
+                        }
+                        debts.forEach { debt ->
                             WalDebtCard(
                                 debt = debt,
                                 isHidden = isBalanceHidden,
-                                onClick = comingSoon
+                                onClick = onSplitBillsClick
                             )
                         }
                         WalDashedButton(
-                            label = "+ Add Debt Record",
+                            label = "+ New Split Bill",
                             icon = Icons.Outlined.AddCircleOutline,
-                            onClick = comingSoon
+                            onClick = onCreateSplitBillClick
                         )
                     }
                 }
@@ -272,7 +338,151 @@ fun WalletScreen(
                 .padding(end = 16.dp, bottom = 16.dp)
         )
     }
+
+    val closeDialog = { dialog = null }
+    when (val current = dialog) {
+        WalDialog.Deposit -> AmountInputDialog(
+            title = "Add Money",
+            message = "Add money to your main balance. You can move it into budgets later.",
+            confirmLabel = "Add",
+            isSaving = uiState.isSaving,
+            onDismiss = closeDialog,
+            onConfirm = { amount -> viewModel.deposit(amount, onDone = closeDialog) }
+        )
+        WalDialog.CreateBudget -> BudgetCreateDialog(
+            suggestions = DefaultExpenseCategories.filterNot { name ->
+                uiState.categories.any { it.name.equals(name, ignoreCase = true) }
+            },
+            isSaving = uiState.isSaving,
+            onDismiss = closeDialog,
+            onConfirm = { name, amount -> viewModel.createBudget(name, amount, onDone = closeDialog) }
+        )
+        is WalDialog.BudgetActions -> AlertDialog(
+            onDismissRequest = closeDialog,
+            title = { Text(current.category.name, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Balance: ${walRupiahSigned(current.category.balance)}",
+                        fontSize = 14.sp,
+                        color = WalTextSecondary
+                    )
+                    Text(
+                        text = "Main balance available: ${walRupiahSigned(uiState.account.unallocated)}",
+                        fontSize = 12.sp,
+                        color = WalTextMuted
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(onClick = { dialog = WalDialog.TopUp(current.category) }) {
+                        Text("Top up from main balance", color = WalGreenDark, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(
+                        onClick = { dialog = WalDialog.MoveBack(current.category) },
+                        enabled = current.category.balance > 0
+                    ) {
+                        Text("Move money back to main balance", fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = { dialog = WalDialog.Delete(current.category) }) {
+                        Text("Delete budget", color = WalRed, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = closeDialog) {
+                    Text("Close", color = WalTextMuted)
+                }
+            }
+        )
+        is WalDialog.TopUp -> AmountInputDialog(
+            title = "Top Up ${current.category.name}",
+            message = "Move money from your main balance into this budget.",
+            confirmLabel = "Top Up",
+            isSaving = uiState.isSaving,
+            maxAmount = uiState.account.unallocated.coerceAtLeast(0),
+            onDismiss = closeDialog,
+            onConfirm = { amount -> viewModel.allocate(current.category.id, amount, onDone = closeDialog) }
+        )
+        is WalDialog.MoveBack -> AmountInputDialog(
+            title = "Move Back",
+            message = "Move money from ${current.category.name} back to your main balance.",
+            confirmLabel = "Move",
+            isSaving = uiState.isSaving,
+            maxAmount = current.category.balance.coerceAtLeast(0),
+            onDismiss = closeDialog,
+            onConfirm = { amount -> viewModel.release(current.category.id, amount, onDone = closeDialog) }
+        )
+        is WalDialog.Delete -> ConfirmDialog(
+            title = "Delete ${current.category.name}?",
+            message = "The remaining balance goes back to your main balance. Budgets that still have transactions can't be deleted.",
+            confirmLabel = "Delete",
+            isSaving = uiState.isSaving,
+            onDismiss = closeDialog,
+            onConfirm = { viewModel.deleteBudget(current.category.id, onDone = closeDialog) }
+        )
+        null -> Unit
+    }
 }
+
+@Composable
+private fun WalBudgetCard(
+    category: Category,
+    isHidden: Boolean,
+    onClick: () -> Unit
+) {
+    val visual = categoryVisual(category.name)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(1.dp, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.dm())
+            .border(1.dp, WalCardBorder, RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(visual.background)
+                .border(1.dp, visual.ring, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = visual.icon,
+                contentDescription = null,
+                tint = visual.tint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = category.name,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = WalTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (category.balance < 0) "Over budget" else "Available",
+                fontSize = 11.sp,
+                color = if (category.balance < 0) WalRed else WalTextMuted
+            )
+        }
+        Text(
+            text = if (isHidden) "Rp •••••" else walRupiahSigned(category.balance),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (category.balance < 0) WalRed else WalTextPrimary
+        )
+    }
+}
+
+private fun walRupiahSigned(amount: Long): String =
+    if (amount < 0) "-" + walRupiah(-amount) else walRupiah(amount)
 
 private fun Modifier.walDashedBorder(color: Color, radius: Dp): Modifier = drawBehind {
     drawRoundRect(
@@ -287,6 +497,8 @@ private fun Modifier.walDashedBorder(color: Color, radius: Dp): Modifier = drawB
 
 @Composable
 private fun WalHeroCard(
+    totalBalance: Long,
+    pendingFromFriends: Long,
     isHidden: Boolean,
     onToggleHidden: () -> Unit,
     onPendingClick: () -> Unit
@@ -296,7 +508,7 @@ private fun WalHeroCard(
             .fillMaxWidth()
             .shadow(8.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(WalGreenDark, WalGreen)))
+            .background(Brush.linearGradient(heroGradient()))
     ) {
         Box(
             modifier = Modifier
@@ -321,7 +533,7 @@ private fun WalHeroCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Total Net Balance $WalMonthName",
+                        text = "Total Net Balance",
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -339,7 +551,7 @@ private fun WalHeroCard(
                     )
                 }
                 Text(
-                    text = if (isHidden) "Rp ••••••••" else walRupiah(WalTotalBalance),
+                    text = if (isHidden) "Rp ••••••••" else walRupiahSigned(totalBalance),
                     fontSize = 36.sp,
                     lineHeight = 44.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -376,7 +588,7 @@ private fun WalHeroCard(
                     )
                 }
                 Text(
-                    text = if (isHidden) "Rp •••••" else walRupiah(WalPendingFromFriends),
+                    text = if (isHidden) "Rp •••••" else walRupiah(pendingFromFriends),
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -469,7 +681,7 @@ private fun WalWalletCard(
             .height(128.dp)
             .shadow(1.dp, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .border(1.dp, WalCardBorder, RoundedCornerShape(12.dp))
             .clickable { onClick() }
     ) {
@@ -481,7 +693,7 @@ private fun WalWalletCard(
                     .size(64.dp)
                     .blur(12.dp)
                     .clip(CircleShape)
-                    .background(Color(0x4D89F5E7))
+                    .background(Color(0x4D89F5E7).dm())
             )
         }
         Column(
@@ -600,7 +812,7 @@ private fun WalEmptyCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .walDashedBorder(WalDashed, 12.dp)
             .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -677,7 +889,7 @@ private fun WalDebtCard(
             .fillMaxWidth()
             .shadow(1.dp, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .border(1.dp, WalCardBorder, RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(9.dp),
@@ -687,14 +899,14 @@ private fun WalDebtCard(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFFFDAD6)),
+                .background(Color(0xFFFFDAD6).dm()),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = debt.name.take(1).uppercase(),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF93000A)
+                color = Color(0xFF93000A).dm()
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -733,6 +945,7 @@ private fun WalTopBar(
     onProfileClick: () -> Unit,
     onMoreClick: () -> Unit,
     onNotificationsClick: () -> Unit,
+    hasUnread: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -773,17 +986,19 @@ private fun WalTopBar(
                     tint = WalTextPrimary
                 )
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-8).dp, y = 8.dp)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(WalBackground)
-                    .padding(2.dp)
-                    .clip(CircleShape)
-                    .background(WalRed)
-            )
+            if (hasUnread) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-8).dp, y = 8.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(WalBackground)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(WalRed)
+                )
+            }
         }
     }
 }

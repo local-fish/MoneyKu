@@ -27,15 +27,14 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.LocalTaxi
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +55,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneyku.R
+import com.example.moneyku.data.model.EntryKind
+import com.example.moneyku.data.model.LedgerEntry
+import com.example.moneyku.ui.components.CategoryVisual
+import com.example.moneyku.ui.components.ErrorCard
+import com.example.moneyku.ui.components.LoadingRow
+import com.example.moneyku.ui.components.appViewModel
+import com.example.moneyku.ui.components.entryVisual
+import com.example.moneyku.ui.theme.ThemeController
+import com.example.moneyku.ui.theme.dm
+import com.example.moneyku.ui.viewmodel.LedgerViewModel
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -63,32 +72,26 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val CalBackground = Color(0xFFFAF8FF)
-private val CalTextPrimary = Color(0xFF131B2E)
-private val CalTextMuted = Color(0xFF6C7A71)
-private val CalGreen = Color(0xFF10B981)
-private val CalGreenDark = Color(0xFF006C49)
-private val CalTeal = Color(0xFF006A61)
-private val CalRed = Color(0xFFBA1A1A)
-private val CalCardBorder = Color(0xCCE2E8F0)
-private val CalSky = Color(0xFF0EA5E9)
-private val CalSkyText = Color(0xFF0284C7)
-private val CalRose = Color(0xFFF43F5E)
-private val CalRoseDark = Color(0xFFE11D48)
-private val CalOutsideDay = Color(0xFFCBD5E1)
-private val CalDivider = Color(0xFFF1F5F9)
-private val CalAmber = Color(0xFFFBBF24)
-private val CalAmberText = Color(0xFFD97706)
-private val CalMint = Color(0xFF6FFBBE)
-
-private enum class CalIcon(val icon: ImageVector, val background: Color, val tint: Color, val ring: Color) {
-    GROCERY(Icons.Outlined.ShoppingBag, Color(0xFFFFFBEB), Color(0xFFD97706), Color(0x99FDE68A)),
-    TRANSPORT(Icons.Outlined.LocalTaxi, Color(0xFFECFDF5), Color(0xFF059669), Color(0x99A7F3D0)),
-    SPLIT(Icons.Outlined.Groups, Color(0xFFFFFBEB), Color(0xFFD97706), Color(0x99FDE68A))
-}
+private val CalBackground: Color get() = Color(0xFFFAF8FF).dm()
+private val CalTextPrimary: Color get() = Color(0xFF131B2E).dm()
+private val CalTextMuted: Color get() = Color(0xFF6C7A71).dm()
+private val CalGreen: Color get() = Color(0xFF10B981).dm()
+private val CalGreenDark: Color get() = Color(0xFF006C49).dm()
+private val CalTeal: Color get() = Color(0xFF006A61).dm()
+private val CalRed: Color get() = Color(0xFFBA1A1A).dm()
+private val CalCardBorder: Color get() = Color(0xCCE2E8F0).dm()
+private val CalSky: Color get() = Color(0xFF0EA5E9).dm()
+private val CalSkyText: Color get() = Color(0xFF0284C7).dm()
+private val CalRose: Color get() = Color(0xFFF43F5E).dm()
+private val CalRoseDark: Color get() = Color(0xFFE11D48).dm()
+private val CalOutsideDay: Color get() = Color(0xFFCBD5E1).dm()
+private val CalDivider: Color get() = Color(0xFFF1F5F9).dm()
+private val CalAmber: Color get() = Color(0xFFFBBF24).dm()
+private val CalAmberText: Color get() = Color(0xFFD97706).dm()
+private val CalMint: Color get() = Color(0xFF6FFBBE).dm()
 
 private data class CalTransaction(
-    val id: String,
+    val entry: LedgerEntry,
     val date: LocalDate,
     val title: String,
     val place: String,
@@ -96,38 +99,59 @@ private data class CalTransaction(
     val amount: Long,
     val isIncome: Boolean,
     val method: String,
-    val icon: CalIcon,
+    val icon: CategoryVisual,
     val isPending: Boolean = false
 )
 
-private val CalTransactions = listOf(
-    CalTransaction("cal_1", LocalDate.of(2026, 10, 9), "Food & Grocery Shopping", "Ranch Market", "13:20", 240000L, false, "Debit Mandiri", CalIcon.GROCERY),
-    CalTransaction("cal_2", LocalDate.of(2026, 10, 9), "GrabCar Transport", "Office to Mall", "08:45", 24000L, false, "GoPay", CalIcon.TRANSPORT),
-    CalTransaction("cal_3", LocalDate.of(2026, 10, 8), "Dinner Split Bill", "Waiting from friends", "19:30", 120000L, false, "Pending", CalIcon.SPLIT, isPending = true)
+private val CalTimeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+private fun LedgerEntry.toCalTransaction(): CalTransaction = CalTransaction(
+    entry = this,
+    date = dateTime.toLocalDate(),
+    title = title,
+    place = if (kind == EntryKind.SPLIT_BILL) detail else categoryName,
+    time = dateTime.format(CalTimeFormat),
+    amount = amount,
+    isIncome = isIncome,
+    method = when {
+        kind == EntryKind.SPLIT_BILL && isPending -> "Pending"
+        kind == EntryKind.SPLIT_BILL -> "Settled"
+        else -> detail
+    },
+    icon = entryVisual(this),
+    isPending = isPending
 )
 
 private val CalMonthFormat = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
 private val CalDayFormat = DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.ENGLISH)
 private val CalWeekdays = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 
+private fun calDefaultDate(month: YearMonth): LocalDate {
+    val today = LocalDate.now()
+    return if (YearMonth.from(today) == month) today else month.atDay(1)
+}
+
 @Composable
 fun CalendarScreen(
     onAddTransactionClick: () -> Unit = {},
-    onTransactionClick: (String) -> Unit = {},
+    onEntryClick: (LedgerEntry) -> Unit = {},
     onNotificationsClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val comingSoon = rememberCalComingSoon()
-    var month by remember { mutableStateOf(YearMonth.of(2026, 10)) }
-    var selectedDate by remember { mutableStateOf(LocalDate.of(2026, 10, 9)) }
+    val viewModel = appViewModel(key = "calendar") { LedgerViewModel(it.financeRepository, it.notificationRepository) }
+    val uiState by viewModel.state.collectAsState()
+    val month = uiState.month
+    var selectedDate by remember { mutableStateOf(calDefaultDate(month)) }
 
-    val monthItems = CalTransactions.filter { YearMonth.from(it.date) == month && !it.isPending }
-    val income = monthItems.filter { it.isIncome }.sumOf { it.amount }
-    val expense = monthItems.filter { !it.isIncome }.sumOf { it.amount }
-    val dayItems = CalTransactions.filter { it.date == selectedDate }.sortedByDescending { it.time }
-    val settledDayItems = dayItems.filter { !it.isPending }
-    val dayTotal = settledDayItems.sumOf { if (it.isIncome) it.amount else -it.amount }
+    LaunchedEffect(Unit) { viewModel.refresh() }
+
+    val monthItems = remember(uiState.entries, ThemeController.isDark) { uiState.entries.map { it.toCalTransaction() } }
+    val income = uiState.monthIncome
+    val expense = uiState.monthExpense
+    val dayItems = monthItems.filter { it.date == selectedDate }.sortedByDescending { it.entry.dateTime }
+    val dayTotal = dayItems.sumOf { if (it.isIncome) it.entry.netAmount else -it.entry.netAmount }
 
     Box(
         modifier = modifier
@@ -138,7 +162,8 @@ fun CalendarScreen(
             CalTopBar(
                 onProfileClick = onProfileClick,
                 onMoreClick = comingSoon,
-                onNotificationsClick = onNotificationsClick
+                onNotificationsClick = onNotificationsClick,
+                hasUnread = uiState.unreadNotifications > 0
             )
 
             LazyColumn(
@@ -152,14 +177,22 @@ fun CalendarScreen(
                     CalMonthHeader(
                         label = month.format(CalMonthFormat),
                         onPrevious = {
-                            month = month.minusMonths(1)
-                            selectedDate = month.atDay(1)
+                            val target = month.minusMonths(1)
+                            selectedDate = calDefaultDate(target)
+                            viewModel.showMonth(target)
                         },
                         onNext = {
-                            month = month.plusMonths(1)
-                            selectedDate = month.atDay(1)
+                            val target = month.plusMonths(1)
+                            selectedDate = calDefaultDate(target)
+                            viewModel.showMonth(target)
                         }
                     )
+                }
+
+                uiState.error?.let { message ->
+                    item {
+                        ErrorCard(message = message, onRetry = { viewModel.refresh() })
+                    }
                 }
 
                 item {
@@ -169,6 +202,7 @@ fun CalendarScreen(
                 item {
                     CalMonthGrid(
                         month = month,
+                        items = monthItems,
                         selectedDate = selectedDate,
                         onDateClick = { selectedDate = it }
                     )
@@ -178,11 +212,13 @@ fun CalendarScreen(
                     CalDayHeader(
                         label = selectedDate.format(CalDayFormat).uppercase(Locale.ENGLISH),
                         total = dayTotal,
-                        showTotal = settledDayItems.isNotEmpty()
+                        showTotal = dayItems.isNotEmpty()
                     )
                 }
 
-                if (dayItems.isEmpty()) {
+                if (uiState.isLoading && dayItems.isEmpty()) {
+                    item { LoadingRow() }
+                } else if (dayItems.isEmpty()) {
                     item {
                         Text(
                             text = "No transactions on this day",
@@ -195,10 +231,10 @@ fun CalendarScreen(
                         )
                     }
                 } else {
-                    items(dayItems, key = { it.id }) { transaction ->
+                    items(dayItems, key = { it.entry.kind.name + it.entry.id }) { transaction ->
                         CalTransactionCard(
                             transaction = transaction,
-                            onClick = { onTransactionClick(transaction.id) }
+                            onClick = { onEntryClick(transaction.entry) }
                         )
                     }
                 }
@@ -256,8 +292,8 @@ private fun CalRoundButton(
         modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .background(Color.White)
-            .border(1.dp, Color(0xB3E2E8F0), CircleShape)
+            .background(Color.White.dm())
+            .border(1.dp, Color(0xB3E2E8F0).dm(), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -278,7 +314,7 @@ private fun CalSummaryCard(income: Long, expense: Long) {
             .fillMaxWidth()
             .shadow(2.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .border(1.dp, CalCardBorder, RoundedCornerShape(16.dp))
             .padding(vertical = 17.dp, horizontal = 13.dp)
     ) {
@@ -363,6 +399,7 @@ private fun CalSummaryItem(
 @Composable
 private fun CalMonthGrid(
     month: YearMonth,
+    items: List<CalTransaction>,
     selectedDate: LocalDate,
     onDateClick: (LocalDate) -> Unit
 ) {
@@ -377,7 +414,7 @@ private fun CalMonthGrid(
             .fillMaxWidth()
             .shadow(1.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .border(1.dp, CalCardBorder, RoundedCornerShape(16.dp))
             .padding(13.dp)
     ) {
@@ -407,6 +444,7 @@ private fun CalMonthGrid(
                 week.forEach { date ->
                     CalDayCell(
                         date = date,
+                        items = items.filter { it.date == date },
                         isInMonth = YearMonth.from(date) == month,
                         isSelected = date == selectedDate,
                         onClick = { onDateClick(date) },
@@ -421,12 +459,12 @@ private fun CalMonthGrid(
 @Composable
 private fun CalDayCell(
     date: LocalDate,
+    items: List<CalTransaction>,
     isInMonth: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val items = CalTransactions.filter { it.date == date }
     val dotColor = when {
         items.isEmpty() -> null
         isSelected -> CalMint
@@ -452,7 +490,7 @@ private fun CalDayCell(
                             .shadow(4.dp, RoundedCornerShape(12.dp))
                             .clip(RoundedCornerShape(12.dp))
                             .background(CalGreenDark)
-                            .border(2.dp, Color(0x9910B981), RoundedCornerShape(12.dp))
+                            .border(2.dp, Color(0x9910B981).dm(), RoundedCornerShape(12.dp))
                     } else {
                         Modifier
                     }
@@ -507,7 +545,7 @@ private fun CalDayHeader(
                 modifier = Modifier
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(Color(0x3310B981)),
+                    .background(Color(0x3310B981).dm()),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
@@ -538,10 +576,10 @@ private fun CalDayHeader(
                 color = if (isNegative) CalRoseDark else CalGreenDark,
                 modifier = Modifier
                     .clip(RoundedCornerShape(9999.dp))
-                    .background(if (isNegative) Color(0xFFFFF1F2) else Color(0xFFECFDF5))
+                    .background(if (isNegative) Color(0xFFFFF1F2).dm() else Color(0xFFECFDF5).dm())
                     .border(
                         1.dp,
-                        if (isNegative) Color(0xCCFECDD3) else Color(0xCCA7F3D0),
+                        if (isNegative) Color(0xCCFECDD3).dm() else Color(0xCCA7F3D0).dm(),
                         RoundedCornerShape(9999.dp)
                     )
                     .padding(horizontal = 11.dp, vertical = 3.dp)
@@ -570,7 +608,7 @@ private fun CalTransactionCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .border(1.dp, CalCardBorder, RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(15.dp),
@@ -669,6 +707,7 @@ private fun CalTopBar(
     onProfileClick: () -> Unit,
     onMoreClick: () -> Unit,
     onNotificationsClick: () -> Unit,
+    hasUnread: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -709,17 +748,19 @@ private fun CalTopBar(
                     tint = CalTextPrimary
                 )
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-8).dp, y = 8.dp)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(CalBackground)
-                    .padding(2.dp)
-                    .clip(CircleShape)
-                    .background(CalRed)
-            )
+            if (hasUnread) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-8).dp, y = 8.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(CalBackground)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(CalRed)
+                )
+            }
         }
     }
 }

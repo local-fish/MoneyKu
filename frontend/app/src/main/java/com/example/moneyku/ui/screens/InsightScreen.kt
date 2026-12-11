@@ -36,18 +36,19 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.ShoppingBag
-import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -66,28 +67,41 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneyku.R
+import com.example.moneyku.data.model.EntryKind
+import com.example.moneyku.data.model.LedgerEntry
+import com.example.moneyku.ui.components.ChartPalette
+import com.example.moneyku.ui.components.ErrorCard
+import com.example.moneyku.ui.components.LoadingRow
+import com.example.moneyku.ui.components.appViewModel
+import com.example.moneyku.ui.components.entryVisual
+import com.example.moneyku.ui.theme.ThemeController
+import com.example.moneyku.ui.theme.dm
+import com.example.moneyku.ui.viewmodel.InsightUiState
+import com.example.moneyku.ui.viewmodel.InsightViewModel
 import java.text.NumberFormat
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val InsBackground = Color(0xFFFAF8FF)
-private val InsTextPrimary = Color(0xFF131B2E)
-private val InsTextMuted = Color(0xFF6C7A71)
-private val InsTextSecondary = Color(0xFF3C4A42)
-private val InsGreen = Color(0xFF10B981)
-private val InsGreenDark = Color(0xFF006C49)
-private val InsRed = Color(0xFFBA1A1A)
-private val InsCardBorder = Color(0x0D0F172A)
-private val InsTrack = Color(0xFFF1F5F9)
-private val InsAmber = Color(0xFFF59E0B)
-private val InsAmberDark = Color(0xFFB45309)
-private val InsAmberText = Color(0xFFD97706)
-private val InsChartRed = Color(0xFFDC2626)
-private val InsMonthRed = Color(0xFFE11D48)
-private val InsSoftCard = Color(0x80F8FAFC)
+private val InsBackground: Color get() = Color(0xFFFAF8FF).dm()
+private val InsTextPrimary: Color get() = Color(0xFF131B2E).dm()
+private val InsTextMuted: Color get() = Color(0xFF6C7A71).dm()
+private val InsTextSecondary: Color get() = Color(0xFF3C4A42).dm()
+private val InsGreen: Color get() = Color(0xFF10B981).dm()
+private val InsGreenDark: Color get() = Color(0xFF006C49).dm()
+private val InsRed: Color get() = Color(0xFFBA1A1A).dm()
+private val InsCardBorder: Color get() = Color(0x0D0F172A).dm()
+private val InsTrack: Color get() = Color(0xFFF1F5F9).dm()
+private val InsAmber: Color get() = Color(0xFFF59E0B).dm()
+private val InsAmberDark: Color get() = Color(0xFFB45309).dm()
+private val InsAmberText: Color get() = Color(0xFFD97706).dm()
+private val InsChartRed: Color get() = Color(0xFFDC2626).dm()
+private val InsMonthRed: Color get() = Color(0xFFE11D48).dm()
+private val InsSoftCard: Color get() = Color(0x80F8FAFC).dm()
 
 private data class InsCategory(
     val name: String,
@@ -97,7 +111,7 @@ private data class InsCategory(
 )
 
 private data class InsTopItem(
-    val id: String,
+    val entry: LedgerEntry,
     val title: String,
     val dateText: String,
     val category: String,
@@ -110,32 +124,71 @@ private data class InsTopItem(
     val method: String
 )
 
-private const val InsMonthShort = "Oct"
-private const val InsTotalSpending = 3650000L
-private const val InsLastMonthSpending = 3200000L
-private const val InsBudgetLimit = 4500000L
-private const val InsIncome = 18500000L
-private const val InsCashLeft = 14850000L
-
-private val InsCategories = listOf(
-    InsCategory("Food & Drinks", 1400000L, Color(0xFF10B981), Color(0xFFD1FAE5)),
-    InsCategory("Shopping", 1200000L, Color(0xFF4F46E5), Color(0xFFE0E7FF)),
-    InsCategory("Transport", 650000L, Color(0xFFF59E0B), Color(0xFFFEF3C7)),
-    InsCategory("Entertainment", 400000L, Color(0xFFF43F5E), Color(0xFFFFE4E6))
+private class InsData(
+    val monthShort: String,
+    val previousMonthName: String,
+    val totalSpending: Long,
+    val lastMonthSpending: Long,
+    val budgetLimit: Long,
+    val income: Long,
+    val cashLeft: Long,
+    val categories: List<InsCategory>,
+    val trendMonths: List<String>,
+    val trendValues: List<Long>,
+    val trendTitle: String,
+    val topItems: List<InsTopItem>
 )
 
-private val InsTrendMonths = listOf("May", "Jun", "Jul", "Aug", "Sep", "Oct")
-private val InsTrendValues = listOf(0L, 0L, 0L, 0L, 0L, 3650000L)
+private val InsShortMonth = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+private val InsLongMonth = DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH)
+private val InsYear = DateTimeFormatter.ofPattern("yyyy", Locale.ENGLISH)
+private val InsTopDate = DateTimeFormatter.ofPattern("dd MMM yyyy • HH:mm", Locale.ENGLISH)
 
-private val InsTopItems = listOf(
-    InsTopItem("ins_1", "Lunch at Ranch Market (Split Bill)", "14 Oct 2026 • 13:15", "Food & Drinks", Color(0xFF10B981), Color(0xFFECFDF5), Icons.Outlined.Restaurant, Color(0xFF059669), Color(0xFFECFDF5), 240000L, "QRIS BCA"),
-    InsTopItem("ins_2", "Monthly Groceries Superindo", "06 Oct 2026 • 19:40", "Shopping", Color(0xFF4338CA), Color(0xFFEEF2FF), Icons.Outlined.ShoppingCart, Color(0xFF4F46E5), Color(0xFFEEF2FF), 177045L, "Debit Mandiri"),
-    InsTopItem("ins_3", "Sports Shoes", "02 Oct 2026 • 15:20", "Shopping", Color(0xFF4338CA), Color(0xFFEEF2FF), Icons.Outlined.ShoppingBag, Color(0xFF4F46E5), Color(0xFFEEF2FF), 150000L, "ShopeePay")
-)
+private fun InsightUiState.toInsData(): InsData {
+    val months = if (trend.isEmpty()) {
+        (5 downTo 0).map { month.minusMonths(it.toLong()) to 0L }
+    } else {
+        trend
+    }
+    return InsData(
+        monthShort = month.format(InsShortMonth),
+        previousMonthName = month.minusMonths(1).format(InsLongMonth),
+        totalSpending = totalSpending,
+        lastMonthSpending = lastMonthSpending,
+        budgetLimit = budgetLimit,
+        income = income,
+        cashLeft = cashLeft,
+        categories = breakdown.mapIndexed { index, slice ->
+            val colors = ChartPalette[index % ChartPalette.size]
+            InsCategory(slice.name, slice.amount, colors.first, colors.second.dm())
+        },
+        trendMonths = months.map { it.first.format(InsShortMonth) },
+        trendValues = months.map { it.second },
+        trendTitle = "6-Month Trend (${months.first().first.format(InsShortMonth)} – ${months.last().first.format(InsShortMonth)} ${months.last().first.format(InsYear)})",
+        topItems = topSpending.map { entry ->
+            val visual = entryVisual(entry)
+            InsTopItem(
+                entry = entry,
+                title = entry.title,
+                dateText = entry.dateTime.format(InsTopDate),
+                category = entry.categoryName,
+                categoryText = visual.tint,
+                categoryBackground = visual.background,
+                icon = visual.icon,
+                iconTint = visual.tint,
+                iconBackground = visual.background,
+                amount = entry.amount,
+                method = if (entry.kind == EntryKind.SPLIT_BILL) "Split bill" else entry.detail.ifBlank { "-" }
+            )
+        }
+    )
+}
+
+private val LocalInsData = staticCompositionLocalOf<InsData> { error("Insight data is missing") }
 
 @Composable
 fun InsightScreen(
-    onTransactionClick: (String) -> Unit = {},
+    onEntryClick: (LedgerEntry) -> Unit = {},
     onSeeAllTransactionsClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
@@ -143,84 +196,98 @@ fun InsightScreen(
 ) {
     val comingSoon = rememberInsComingSoon()
     var showPercentage by remember { mutableStateOf(true) }
+    val viewModel = appViewModel(key = "insight") { InsightViewModel(it.financeRepository, it.notificationRepository) }
+    val uiState by viewModel.state.collectAsState()
+    val data = remember(uiState, ThemeController.isDark) { uiState.toInsData() }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(InsBackground)
-    ) {
-        InsTopBar(
-            onProfileClick = onProfileClick,
-            onMoreClick = comingSoon,
-            onNotificationsClick = onNotificationsClick
-        )
+    LaunchedEffect(Unit) { viewModel.refresh() }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+    CompositionLocalProvider(LocalInsData provides data) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(InsBackground)
         ) {
-            item { InsTitle() }
-            item { InsSpendingCard() }
-            item {
-                InsStatCard(
-                    label = "Income",
-                    value = insRupiah(InsIncome),
-                    icon = Icons.Default.ArrowDownward,
-                    iconTint = Color(0xFF059669),
-                    iconBackground = Color(0xFFECFDF5)
-                )
-            }
-            item {
-                InsStatCard(
-                    label = "Available Cash Left",
-                    value = insRupiah(InsCashLeft),
-                    icon = Icons.Outlined.AccountBalanceWallet,
-                    iconTint = Color(0xFF0D9488),
-                    iconBackground = Color(0xFFF0FDFA)
-                )
-            }
-            item {
-                InsBreakdownCard(
-                    showPercentage = showPercentage,
-                    onModeChange = { showPercentage = it }
-                )
-            }
-            item { InsTrendCard(onLastMonthClick = comingSoon) }
-            item {
-                InsTopSpendingCard(
-                    onSeeAllClick = onSeeAllTransactionsClick,
-                    onItemClick = onTransactionClick
-                )
-            }
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .shadow(8.dp, RoundedCornerShape(9999.dp))
-                        .clip(RoundedCornerShape(9999.dp))
-                        .background(InsGreen)
-                        .clickable { comingSoon() },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "View Full Cash Flow",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.14.sp,
-                        color = Color.White
+            InsTopBar(
+                onProfileClick = onProfileClick,
+                onMoreClick = comingSoon,
+                onNotificationsClick = onNotificationsClick,
+                hasUnread = uiState.unreadNotifications > 0
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                item { InsTitle() }
+                uiState.error?.let { message ->
+                    item { ErrorCard(message = message, onRetry = { viewModel.refresh() }) }
+                }
+                if (uiState.isLoading && !uiState.hasLoaded) {
+                    item { LoadingRow() }
+                }
+                item { InsSpendingCard() }
+                item {
+                    InsStatCard(
+                        label = "Income",
+                        value = insRupiah(data.income),
+                        icon = Icons.Default.ArrowDownward,
+                        iconTint = Color(0xFF059669).dm(),
+                        iconBackground = Color(0xFFECFDF5).dm()
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                }
+                item {
+                    InsStatCard(
+                        label = "Available Cash Left",
+                        value = insRupiah(data.cashLeft),
+                        icon = Icons.Outlined.AccountBalanceWallet,
+                        iconTint = Color(0xFF0D9488).dm(),
+                        iconBackground = Color(0xFFF0FDFA).dm()
                     )
+                }
+                item {
+                    InsBreakdownCard(
+                        showPercentage = showPercentage,
+                        onModeChange = { showPercentage = it }
+                    )
+                }
+                item { InsTrendCard(onLastMonthClick = comingSoon) }
+                item {
+                    InsTopSpendingCard(
+                        onSeeAllClick = onSeeAllTransactionsClick,
+                        onItemClick = onEntryClick
+                    )
+                }
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .shadow(8.dp, RoundedCornerShape(9999.dp))
+                            .clip(RoundedCornerShape(9999.dp))
+                            .background(InsGreen)
+                            .clickable { onSeeAllTransactionsClick() },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "View Full Cash Flow",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.14.sp,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -258,7 +325,7 @@ private fun InsCard(
             .fillMaxWidth()
             .shadow(2.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .border(1.dp, InsCardBorder, RoundedCornerShape(16.dp))
     ) {
         content()
@@ -267,8 +334,18 @@ private fun InsCard(
 
 @Composable
 private fun InsSpendingCard() {
-    val growth = ((InsTotalSpending - InsLastMonthSpending) * 100 / InsLastMonthSpending).toInt()
-    val usage = (InsTotalSpending * 100 / InsBudgetLimit).toInt()
+    val data = LocalInsData.current
+    val growth = if (data.lastMonthSpending > 0) {
+        ((data.totalSpending - data.lastMonthSpending) * 100 / data.lastMonthSpending).toInt()
+    } else {
+        0
+    }
+    val usage = if (data.budgetLimit > 0) (data.totalSpending * 100 / data.budgetLimit).toInt() else 0
+    val comparison = when {
+        data.lastMonthSpending == 0L -> "No spending recorded in ${data.previousMonthName}"
+        growth >= 0 -> "Up $growth% from ${data.previousMonthName} (${insRupiah(data.lastMonthSpending)})"
+        else -> "Down ${-growth}% from ${data.previousMonthName} (${insRupiah(data.lastMonthSpending)})"
+    }
 
     InsCard {
         Box(
@@ -278,7 +355,7 @@ private fun InsSpendingCard() {
                 .size(128.dp)
                 .blur(20.dp)
                 .clip(CircleShape)
-                .background(Color(0x1A10B981))
+                .background(Color(0x1A10B981).dm())
         )
         Column(modifier = Modifier.padding(21.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -300,7 +377,7 @@ private fun InsSpendingCard() {
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = insRupiah(InsTotalSpending),
+                text = insRupiah(data.totalSpending),
                 fontSize = 36.sp,
                 lineHeight = 44.sp,
                 fontWeight = FontWeight.Bold,
@@ -311,8 +388,8 @@ private fun InsSpendingCard() {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(9999.dp))
-                    .background(Color(0xFFFFFBEB))
-                    .border(1.dp, Color(0x99FDE68A), RoundedCornerShape(9999.dp))
+                    .background(Color(0xFFFFFBEB).dm())
+                    .border(1.dp, Color(0x99FDE68A).dm(), RoundedCornerShape(9999.dp))
                     .padding(horizontal = 13.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -324,7 +401,7 @@ private fun InsSpendingCard() {
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Up $growth% from September (${insRupiah(InsLastMonthSpending)})",
+                    text = comparison,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -340,7 +417,7 @@ private fun InsSpendingCard() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Monthly budget usage (Max. ${insRupiah(InsBudgetLimit)})",
+                    text = "Monthly budget usage (Max. ${insRupiah(data.budgetLimit)})",
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = InsTextSecondary,
@@ -358,7 +435,7 @@ private fun InsSpendingCard() {
             }
             Spacer(modifier = Modifier.height(6.dp))
             InsProgressBar(
-                fraction = usage / 100f,
+                fraction = (usage / 100f).coerceIn(0f, 1f),
                 color = InsAmber,
                 track = InsTrack,
                 height = 8
@@ -465,7 +542,8 @@ private fun InsBreakdownCard(
     showPercentage: Boolean,
     onModeChange: (Boolean) -> Unit
 ) {
-    val total = InsCategories.sumOf { it.amount }
+    val data = LocalInsData.current
+    val total = data.categories.sumOf { it.amount }
 
     InsCard {
         Column(modifier = Modifier.padding(start = 21.dp, end = 21.dp, top = 25.dp, bottom = 21.dp)) {
@@ -528,10 +606,19 @@ private fun InsBreakdownCard(
             Spacer(modifier = Modifier.height(24.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                InsCategories.forEach { category ->
+                if (data.categories.isEmpty()) {
+                    Text(
+                        text = "No spending this month yet",
+                        fontSize = 12.sp,
+                        color = InsTextMuted,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
+                }
+                data.categories.forEach { category ->
                     InsLegendItem(
                         category = category,
-                        percent = Math.round(category.amount * 100.0 / total).toInt(),
+                        percent = if (total > 0) Math.round(category.amount * 100.0 / total).toInt() else 0,
                         showPercentage = showPercentage
                     )
                 }
@@ -566,13 +653,26 @@ private fun InsDonut(
     total: Long,
     modifier: Modifier = Modifier
 ) {
+    val categories = LocalInsData.current.categories
     Canvas(modifier = modifier) {
         val strokeWidth = size.minDimension * 0.14f
         val inset = strokeWidth / 2f
         val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-        val gap = 2f
+        if (total <= 0L) {
+            drawArc(
+                color = InsTrack,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokeWidth)
+            )
+            return@Canvas
+        }
+        val gap = if (categories.size > 1) 2f else 0f
         var startAngle = -90f
-        InsCategories.forEach { category ->
+        categories.forEach { category ->
             val sweep = 360f * category.amount / total
             drawArc(
                 color = category.color,
@@ -656,7 +756,7 @@ private fun InsLegendItem(
         InsProgressBar(
             fraction = percent / 100f,
             color = category.color,
-            track = Color(0xB3E2E8F0),
+            track = Color(0xB3E2E8F0).dm(),
             height = 6
         )
     }
@@ -664,15 +764,16 @@ private fun InsLegendItem(
 
 @Composable
 private fun InsTrendCard(onLastMonthClick: () -> Unit) {
-    val average = InsTrendValues.sum() / InsTrendValues.size
-    val lastMonth = InsTrendValues[InsTrendValues.size - 2]
-    val thisMonth = InsTrendValues.last()
-    val isHighest = thisMonth >= (InsTrendValues.maxOrNull() ?: 0L)
+    val data = LocalInsData.current
+    val average = data.trendValues.sum() / data.trendValues.size
+    val lastMonth = data.trendValues[data.trendValues.size - 2]
+    val thisMonth = data.trendValues.last()
+    val isHighest = thisMonth > 0 && thisMonth >= (data.trendValues.maxOrNull() ?: 0L)
 
     InsCard {
         Column(modifier = Modifier.padding(start = 21.dp, end = 21.dp, top = 25.dp, bottom = 21.dp)) {
             InsSectionTitle(
-                title = "6-Month Trend (May – Oct 2026)",
+                title = data.trendTitle,
                 subtitle = "Monthly spending comparison"
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -685,7 +786,7 @@ private fun InsTrendCard(onLastMonthClick: () -> Unit) {
                 color = InsTextSecondary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(9999.dp))
-                    .background(Color(0xFFE2E7FF))
+                    .background(Color(0xFFE2E7FF).dm())
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             )
             Spacer(modifier = Modifier.height(24.dp))
@@ -713,14 +814,14 @@ private fun InsTrendCard(onLastMonthClick: () -> Unit) {
                     .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                InsTrendMonths.forEachIndexed { index, label ->
+                data.trendMonths.forEachIndexed { index, label ->
                     Text(
                         text = label,
                         fontSize = 10.sp,
                         lineHeight = 14.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp,
-                        color = if (index == InsTrendMonths.lastIndex) InsMonthRed else InsTextMuted
+                        color = if (index == data.trendMonths.lastIndex) InsMonthRed else InsTextMuted
                     )
                 }
             }
@@ -733,7 +834,7 @@ private fun InsTrendCard(onLastMonthClick: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xB3F8FAFC))
+                    .background(Color(0xB3F8FAFC).dm())
                     .border(1.dp, InsTrack, RoundedCornerShape(12.dp))
                     .clickable { onLastMonthClick() }
                     .padding(15.dp),
@@ -780,8 +881,8 @@ private fun InsTrendCard(onLastMonthClick: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0x99ECFDF5))
-                    .border(1.dp, Color(0x80A7F3D0), RoundedCornerShape(12.dp))
+                    .background(Color(0x99ECFDF5).dm())
+                    .border(1.dp, Color(0x80A7F3D0).dm(), RoundedCornerShape(12.dp))
                     .padding(15.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -795,7 +896,7 @@ private fun InsTrendCard(onLastMonthClick: () -> Unit) {
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "This Month ($InsMonthShort)",
+                            text = "This Month (${data.monthShort})",
                             fontSize = 10.sp,
                             lineHeight = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -816,7 +917,7 @@ private fun InsTrendCard(onLastMonthClick: () -> Unit) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(9999.dp))
-                            .background(Color(0xB3FEF3C7))
+                            .background(Color(0xB3FEF3C7).dm())
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -844,19 +945,20 @@ private fun InsTrendCard(onLastMonthClick: () -> Unit) {
 
 @Composable
 private fun InsLineChart(modifier: Modifier = Modifier) {
+    val trendValues = LocalInsData.current.trendValues
     Canvas(modifier = modifier) {
-        val maxValue = (InsTrendValues.maxOrNull() ?: 0L).coerceAtLeast(1L).toFloat()
+        val maxValue = (trendValues.maxOrNull() ?: 0L).coerceAtLeast(1L).toFloat()
         val left = size.width * 0.06f
         val right = size.width * 0.94f
         val top = size.height * 0.19f
         val bottom = size.height * 0.81f
-        val step = (right - left) / (InsTrendValues.size - 1)
-        val points = InsTrendValues.mapIndexed { index, value ->
+        val step = (right - left) / (trendValues.size - 1)
+        val points = trendValues.mapIndexed { index, value ->
             Offset(left + step * index, bottom - (bottom - top) * (value / maxValue))
         }
 
         drawLine(
-            color = Color(0xFFE2E8F0),
+            color = Color(0xFFE2E8F0).dm(),
             start = Offset(size.width * 0.04f, bottom),
             end = Offset(size.width * 0.96f, bottom),
             strokeWidth = 1.3.dp.toPx()
@@ -895,7 +997,7 @@ private fun InsLineChart(modifier: Modifier = Modifier) {
                 center = point
             )
             drawCircle(
-                color = if (isLast) InsChartRed else Color(0xFFCBD5E1),
+                color = if (isLast) InsChartRed else Color(0xFFCBD5E1).dm(),
                 radius = if (isLast) 3.5.dp.toPx() else 2.dp.toPx(),
                 center = point
             )
@@ -906,8 +1008,9 @@ private fun InsLineChart(modifier: Modifier = Modifier) {
 @Composable
 private fun InsTopSpendingCard(
     onSeeAllClick: () -> Unit,
-    onItemClick: (String) -> Unit
+    onItemClick: (LedgerEntry) -> Unit
 ) {
+    val items = LocalInsData.current.topItems
     InsCard {
         Column(modifier = Modifier.padding(start = 21.dp, end = 21.dp, top = 25.dp, bottom = 21.dp)) {
             Row(
@@ -946,11 +1049,22 @@ private fun InsTopSpendingCard(
             }
             Spacer(modifier = Modifier.height(16.dp))
 
-            InsTopItems.forEachIndexed { index, item ->
+            if (items.isEmpty()) {
+                Text(
+                    text = "No expenses this month yet",
+                    fontSize = 12.sp,
+                    color = InsTextMuted,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
+            items.forEachIndexed { index, item ->
                 if (index > 0) {
                     HorizontalDivider(thickness = 1.dp, color = InsTrack)
                 }
-                InsTopRow(item = item, onClick = { onItemClick(item.id) })
+                InsTopRow(item = item, onClick = { onItemClick(item.entry) })
             }
         }
     }
@@ -1049,6 +1163,7 @@ private fun InsTopBar(
     onProfileClick: () -> Unit,
     onMoreClick: () -> Unit,
     onNotificationsClick: () -> Unit,
+    hasUnread: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -1089,17 +1204,19 @@ private fun InsTopBar(
                     tint = InsTextPrimary
                 )
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-8).dp, y = 8.dp)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(InsBackground)
-                    .padding(2.dp)
-                    .clip(CircleShape)
-                    .background(InsRed)
-            )
+            if (hasUnread) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-8).dp, y = 8.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(InsBackground)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(InsRed)
+                )
+            }
         }
     }
 }

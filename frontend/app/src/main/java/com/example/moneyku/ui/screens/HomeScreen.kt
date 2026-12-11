@@ -1,6 +1,5 @@
 package com.example.moneyku.ui.screens
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,15 +34,11 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.HourglassTop
-import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -54,6 +49,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +65,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -76,35 +72,41 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneyku.R
-import com.example.moneyku.data.model.HomeScreenUiState
+import com.example.moneyku.data.model.EntryKind
+import com.example.moneyku.data.model.LedgerEntry
+import com.example.moneyku.ui.components.CategoryVisual
+import com.example.moneyku.ui.components.ErrorCard
+import com.example.moneyku.ui.components.LoadingRow
+import com.example.moneyku.ui.components.appViewModel
+import com.example.moneyku.ui.components.entryVisual
+import com.example.moneyku.ui.theme.ThemeController
+import com.example.moneyku.ui.theme.dm
+import com.example.moneyku.ui.theme.heroGradient
+import com.example.moneyku.ui.viewmodel.LedgerViewModel
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val HomeBackground = Color(0xFFFAF8FF)
-private val HomeTextPrimary = Color(0xFF131B2E)
-private val HomeTextMuted = Color(0xFF6C7A71)
-private val HomeRed = Color(0xFFBA1A1A)
-private val HomeGreenDark = Color(0xFF006C49)
-private val HomeGreen = Color(0xFF10B981)
-private val HomeTeal = Color(0xFF006A61)
-private val HomeTint = Color(0xFFF2F3FF)
-private val HomeCardBorder = Color(0x99E2E8F0)
-
-private enum class HomeTxIcon(val icon: ImageVector, val background: Color, val tint: Color) {
-    FOOD(Icons.Outlined.Restaurant, Color(0xFFFFFBEB), Color(0xFFD97706)),
-    TRANSPORT(Icons.Outlined.DirectionsCar, Color(0xFFFFF1F2), Color(0xFFE11D48)),
-    INCOME(Icons.Outlined.Payments, Color(0xFFECFDF5), Color(0xFF059669)),
-    DRINK(Icons.Outlined.LocalCafe, Color(0xFFFFF1F2), Color(0xFFE11D48))
-}
+private val HomeBackground: Color get() = Color(0xFFFAF8FF).dm()
+private val HomeTextPrimary: Color get() = Color(0xFF131B2E).dm()
+private val HomeTextMuted: Color get() = Color(0xFF6C7A71).dm()
+private val HomeRed: Color get() = Color(0xFFBA1A1A).dm()
+private val HomeGreenDark: Color get() = Color(0xFF006C49).dm()
+private val HomeGreen: Color get() = Color(0xFF10B981).dm()
+private val HomeTeal: Color get() = Color(0xFF006A61).dm()
+private val HomeTint: Color get() = Color(0xFFF2F3FF).dm()
+private val HomeCardBorder: Color get() = Color(0x99E2E8F0).dm()
 
 private data class HomeTransaction(
-    val id: String,
+    val entry: LedgerEntry,
     val title: String,
     val category: String,
     val time: String,
     val amount: Long,
     val isIncome: Boolean,
-    val icon: HomeTxIcon
+    val icon: CategoryVisual
 )
 
 private data class HomeDayGroup(
@@ -112,29 +114,32 @@ private data class HomeDayGroup(
     val items: List<HomeTransaction>
 ) {
     val total: Long
-        get() = items.sumOf { if (it.isIncome) it.amount else -it.amount }
+        get() = items.sumOf { if (it.isIncome) it.entry.netAmount else -it.entry.netAmount }
 }
 
-private const val HomeMonthLabel = "October 2026"
-private const val HomeTransactionCount = 31
-private const val HomePendingFromFriends = 120000L
+private val HomeMonthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+private val HomeDayFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
+private val HomeTimeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
-private val HomeDayGroups = listOf(
-    HomeDayGroup(
-        dateLabel = "9 October 2026",
-        items = listOf(
-            HomeTransaction("tx_1", "Makan Siang Ranch Market", "Restaurant", "12:30 WIB", 240000L, false, HomeTxIcon.FOOD),
-            HomeTransaction("tx_2", "Grab Transport", "Transportation", "09:15 WIB", 24000L, false, HomeTxIcon.TRANSPORT)
-        )
-    ),
-    HomeDayGroup(
-        dateLabel = "8 October 2026",
-        items = listOf(
-            HomeTransaction("tx_3", "Freelance UI Pay", "Income", "09:15 WIB", 3500000L, true, HomeTxIcon.INCOME),
-            HomeTransaction("tx_4", "Kopi Kenangan", "Drinks", "14:20 WIB", 38000L, false, HomeTxIcon.DRINK)
-        )
-    )
-)
+private fun homeGroups(entries: List<LedgerEntry>): List<HomeDayGroup> =
+    entries.groupBy { it.dateTime.toLocalDate() }
+        .toSortedMap(compareByDescending<LocalDate> { it })
+        .map { (date, items) ->
+            HomeDayGroup(
+                dateLabel = date.format(HomeDayFormat),
+                items = items.sortedByDescending { it.dateTime }.map { entry ->
+                    HomeTransaction(
+                        entry = entry,
+                        title = entry.title,
+                        category = if (entry.kind == EntryKind.SPLIT_BILL) "Split bill · ${entry.detail}" else entry.categoryName,
+                        time = entry.dateTime.format(HomeTimeFormat),
+                        amount = entry.amount,
+                        isIncome = entry.isIncome,
+                        icon = entryVisual(entry)
+                    )
+                }
+            )
+        }
 
 private fun rupiah(amount: Long): String =
     "Rp " + NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID")).format(amount)
@@ -144,24 +149,28 @@ private fun signedRupiah(amount: Long): String =
 
 @Composable
 fun HomeScreen(
-    uiState: HomeScreenUiState = HomeScreenUiState(),
     onScanReceiptClick: () -> Unit = {},
-    onSplitBillClick: () -> Unit = {},
+    onCreateSplitBillClick: () -> Unit = {},
+    onSplitBillsClick: () -> Unit = {},
     onAddTransactionClick: () -> Unit = {},
-    onTransactionClick: (String) -> Unit = {},
+    onEntryClick: (LedgerEntry) -> Unit = {},
     onNotificationsClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val comingSoon = rememberHomeComingSoon()
+    val viewModel = appViewModel(key = "home") { LedgerViewModel(it.financeRepository, it.notificationRepository) }
+    val uiState by viewModel.state.collectAsState()
     var query by remember { mutableStateOf("") }
     var isBalanceHidden by remember { mutableStateOf(false) }
     var isAddMenuOpen by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) { viewModel.refresh() }
+
+    val allGroups = remember(uiState.entries, ThemeController.isDark) { homeGroups(uiState.entries) }
     val visibleGroups = if (query.isBlank()) {
-        HomeDayGroups
+        allGroups
     } else {
-        HomeDayGroups
+        allGroups
             .map { group ->
                 group.copy(items = group.items.filter {
                     it.title.contains(query, ignoreCase = true) || it.category.contains(query, ignoreCase = true)
@@ -179,6 +188,7 @@ fun HomeScreen(
             HomeHeader(
                 query = query,
                 onQueryChange = { query = it },
+                hasUnread = uiState.unreadNotifications > 0,
                 onNotificationsClick = onNotificationsClick,
                 onProfileClick = onProfileClick
             )
@@ -192,38 +202,45 @@ fun HomeScreen(
             ) {
                 item {
                     MonthSelector(
-                        label = HomeMonthLabel,
-                        onPrevious = comingSoon,
-                        onNext = comingSoon,
-                        onPick = comingSoon
+                        label = uiState.month.format(HomeMonthFormat),
+                        onPrevious = { viewModel.previousMonth() },
+                        onNext = { viewModel.nextMonth() },
+                        onPick = { viewModel.showMonth(YearMonth.now()) }
                     )
+                }
+
+                uiState.error?.let { message ->
+                    item {
+                        ErrorCard(message = message, onRetry = { viewModel.refresh() })
+                    }
                 }
 
                 item {
                     BalanceHeroCard(
-                        monthName = HomeMonthLabel.substringBefore(" "),
                         balance = uiState.totalBalance,
-                        pendingFromFriends = HomePendingFromFriends,
+                        pendingFromFriends = uiState.pendingFromFriends,
                         isHidden = isBalanceHidden,
                         onToggleHidden = { isBalanceHidden = !isBalanceHidden },
-                        onPendingClick = onSplitBillClick
+                        onPendingClick = onSplitBillsClick
                     )
                 }
 
                 item {
                     MonthlySummaryCard(
-                        transactionCount = HomeTransactionCount,
-                        income = uiState.totalIncome,
-                        expense = uiState.totalExpense,
-                        budgetSpent = uiState.budgetSpent,
+                        transactionCount = uiState.entries.size,
+                        income = uiState.monthIncome,
+                        expense = uiState.monthExpense,
+                        budgetSpent = uiState.monthExpense,
                         budgetLimit = uiState.budgetLimit
                     )
                 }
 
-                if (visibleGroups.isEmpty()) {
+                if (uiState.isLoading && visibleGroups.isEmpty()) {
+                    item { LoadingRow() }
+                } else if (visibleGroups.isEmpty()) {
                     item {
                         Text(
-                            text = "No transactions found",
+                            text = if (query.isBlank()) "No transactions this month" else "No transactions found",
                             fontSize = 14.sp,
                             color = HomeTextMuted,
                             textAlign = TextAlign.Center,
@@ -234,7 +251,7 @@ fun HomeScreen(
                     }
                 } else {
                     items(visibleGroups, key = { it.dateLabel }) { group ->
-                        DayGroupCard(group = group, onTransactionClick = onTransactionClick)
+                        DayGroupCard(group = group, onTransactionClick = { onEntryClick(it.entry) })
                     }
                 }
             }
@@ -287,7 +304,7 @@ fun HomeScreen(
                     leadingIcon = { Icon(Icons.Outlined.AltRoute, contentDescription = null) },
                     onClick = {
                         isAddMenuOpen = false
-                        onSplitBillClick()
+                        onCreateSplitBillClick()
                     }
                 )
             }
@@ -296,17 +313,10 @@ fun HomeScreen(
 }
 
 @Composable
-private fun rememberHomeComingSoon(): () -> Unit {
-    val context = LocalContext.current
-    return remember(context) {
-        { Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show() }
-    }
-}
-
-@Composable
 private fun HomeHeader(
     query: String,
     onQueryChange: (String) -> Unit,
+    hasUnread: Boolean,
     onNotificationsClick: () -> Unit,
     onProfileClick: () -> Unit
 ) {
@@ -336,8 +346,8 @@ private fun HomeHeader(
                 .height(44.dp)
                 .shadow(1.dp, RoundedCornerShape(12.dp))
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color.White)
-                .border(1.dp, Color(0x4DBBCABF), RoundedCornerShape(12.dp))
+                .background(Color.White.dm())
+                .border(1.dp, Color(0x4DBBCABF).dm(), RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -383,17 +393,19 @@ private fun HomeHeader(
                     tint = HomeTextPrimary
                 )
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-10).dp, y = 8.dp)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(HomeBackground)
-                    .padding(2.dp)
-                    .clip(CircleShape)
-                    .background(HomeRed)
-            )
+            if (hasUnread) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-10).dp, y = 8.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(HomeBackground)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(HomeRed)
+                )
+            }
         }
     }
 }
@@ -410,8 +422,8 @@ private fun MonthSelector(
             .fillMaxWidth()
             .shadow(1.dp, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
-            .border(1.dp, Color(0x33BBCABF), RoundedCornerShape(12.dp))
+            .background(Color.White.dm())
+            .border(1.dp, Color(0x33BBCABF).dm(), RoundedCornerShape(12.dp))
             .padding(horizontal = 9.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -464,7 +476,6 @@ private fun MonthSelector(
 
 @Composable
 private fun BalanceHeroCard(
-    monthName: String,
     balance: Long,
     pendingFromFriends: Long,
     isHidden: Boolean,
@@ -476,7 +487,7 @@ private fun BalanceHeroCard(
             .fillMaxWidth()
             .shadow(8.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(HomeGreenDark, HomeGreen)))
+            .background(Brush.linearGradient(heroGradient()))
     ) {
         Box(
             modifier = Modifier
@@ -501,7 +512,7 @@ private fun BalanceHeroCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Total Net Balance $monthName",
+                        text = "Total Net Balance",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.3.sp,
@@ -581,8 +592,8 @@ private fun MonthlySummaryCard(
             .fillMaxWidth()
             .shadow(2.dp, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
-            .border(1.dp, Color(0x0F0F172A), RoundedCornerShape(12.dp))
+            .background(Color.White.dm())
+            .border(1.dp, Color(0x0F0F172A).dm(), RoundedCornerShape(12.dp))
             .padding(17.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -609,7 +620,7 @@ private fun MonthlySummaryCard(
                     color = HomeTeal,
                     modifier = Modifier
                         .clip(RoundedCornerShape(9999.dp))
-                        .background(Color(0xFFEAEDFF))
+                        .background(Color(0xFFEAEDFF).dm())
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
@@ -633,7 +644,7 @@ private fun MonthlySummaryCard(
                 value = "-" + rupiah(expense),
                 icon = Icons.Default.ArrowUpward,
                 accent = HomeRed,
-                background = Color(0x33FFDAD6),
+                background = Color(0x33FFDAD6).dm(),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -668,7 +679,7 @@ private fun MonthlySummaryCard(
                 .fillMaxWidth()
                 .height(10.dp)
                 .clip(RoundedCornerShape(9999.dp))
-                .background(Color(0xFFF1F5F9))
+                .background(Color(0xFFF1F5F9).dm())
         ) {
             Box(
                 modifier = Modifier
@@ -741,7 +752,7 @@ private fun SummaryTile(
 @Composable
 private fun DayGroupCard(
     group: HomeDayGroup,
-    onTransactionClick: (String) -> Unit
+    onTransactionClick: (HomeTransaction) -> Unit
 ) {
     val total = group.total
 
@@ -750,7 +761,7 @@ private fun DayGroupCard(
             .fillMaxWidth()
             .shadow(1.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White)
+            .background(Color.White.dm())
             .border(BorderStroke(1.dp, HomeCardBorder), RoundedCornerShape(16.dp))
     ) {
         Row(
@@ -789,9 +800,9 @@ private fun DayGroupCard(
 
         group.items.forEachIndexed { index, tx ->
             if (index > 0) {
-                HorizontalDivider(thickness = 1.dp, color = Color(0xFFF1F5F9))
+                HorizontalDivider(thickness = 1.dp, color = Color(0xFFF1F5F9).dm())
             }
-            TransactionRow(transaction = tx, onClick = { onTransactionClick(tx.id) })
+            TransactionRow(transaction = tx, onClick = { onTransactionClick(tx) })
         }
     }
 }
